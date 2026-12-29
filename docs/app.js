@@ -271,20 +271,6 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
   };
 
   // ==================== SHARED UTILITIES ====================
-  function applyAmbientAura(hexList) {
-    if (!hexList || !hexList.length) return;
-    const scored = hexList
-      .map((hex) => {
-        const [r, g, b] = FP.hexToRgb(hex);
-        const [L, a, ob] = FP.rgbToOklab(r, g, b);
-        return { hex, score: Math.hypot(a, ob) * 5 + (L > 0.24 && L < 0.85 ? 0.35 : 0.05) };
-      })
-      .sort((x, y) => y.score - x.score);
-    document.documentElement.style.setProperty('--c1', scored[0]?.hex || '#2da6d8');
-    document.documentElement.style.setProperty('--c2', scored[1]?.hex || scored[0]?.hex || '#2468b4');
-    document.documentElement.style.setProperty('--c3', scored[2]?.hex || scored[0]?.hex || '#d28749');
-  }
-
   function wireCopy(btnId, text, stateId) {
     const btn = document.getElementById(btnId);
     if (!btn) return;
@@ -595,7 +581,6 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
       });
       const k6 = oklab.slice(0, 6);
       customPhoto = { id: 'custom', name: file.name, src: url, palettes: { din99d, oklab, wu5bit, k6 } };
-      applyAmbientAura(din99d);
       startRace();
       renderQualityDiff();
     };
@@ -1056,13 +1041,13 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
   function isInViewport(el) {
     if (!el) return false;
     const r = el.getBoundingClientRect();
-    return r.bottom > -200 && r.top < window.innerHeight + 200;
+    return r.bottom > 0 && r.top < window.innerHeight;
   }
 
   function mainVideoLoop(now) {
     const nowSec = now * 0.001;
 
-    // 1. Hero Live HD Video + Zero-Clip Perceptual Halo
+    // 1. Hero Live HD Video + Zero-Clip Perceptual Halo (only while hero is visible)
     if (heroVideo.readyState >= 2 && isInViewport(heroTrack)) {
       heroSampleCtx.drawImage(heroVideo, 0, 0, 96, 54);
       const rgba = heroSampleCtx.getImageData(0, 0, 96, 54).data;
@@ -1077,7 +1062,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
 
       renderZeroClipHalo(heroHaloCanvas, heroSmoothZones, nowSec, { mode: 'oklab', intensity: 1.28 });
 
-      // Update 8 live HUD swatches + ambient backdrop orbs every 6 frames
+      // Update 8 live HUD swatches every 6 frames (page background stays pure static black)
       heroAuraTick++;
       if (heroAuraTick % 6 === 0) {
         const picked = [0, 3, 6, 9, 12, 16, 22, 28].map((idx) => {
@@ -1089,7 +1074,6 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
           heroSwatchEls[idx].style.background = hex;
           heroSwatchEls[idx].title = hex;
         });
-        if (heroAuraTick % 24 === 0) applyAmbientAura(picked);
       }
     }
 

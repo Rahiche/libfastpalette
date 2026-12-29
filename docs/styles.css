@@ -38,48 +38,6 @@ body {
   position: relative;
 }
 
-/* ==================== AMBIENT MESH AURA ==================== */
-.ambient-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-  filter: blur(115px) saturate(1.45);
-  opacity: 0.38;
-}
-
-.orb {
-  position: absolute;
-  border-radius: 50%;
-  transition: background 1.1s cubic-bezier(0.22, 1, 0.36, 1), transform 1.4s ease;
-  will-change: transform, background;
-}
-
-.orb-1 {
-  width: 54vw;
-  height: 54vw;
-  top: -18vw;
-  left: -8vw;
-  background: radial-gradient(circle, var(--c1), transparent 70%);
-}
-
-.orb-2 {
-  width: 48vw;
-  height: 48vw;
-  top: 12vh;
-  right: -12vw;
-  background: radial-gradient(circle, var(--c2), transparent 70%);
-}
-
-.orb-3 {
-  width: 46vw;
-  height: 46vw;
-  bottom: -18vw;
-  left: 24vw;
-  background: radial-gradient(circle, var(--c3), transparent 70%);
-}
-
 /* ==================== NAV ==================== */
 .nav {
   position: fixed;
@@ -224,6 +182,8 @@ h2 {
 .hero-track {
   position: relative;
   height: 195vh;
+  overflow-x: clip;
+  overflow-y: clip;
 }
 
 .hero-sticky {
@@ -955,6 +915,8 @@ h2 {
 .realtime-track {
   position: relative;
   height: 235vh;
+  overflow-x: clip;
+  overflow-y: clip;
 }
 
 .realtime-sticky {
