@@ -203,15 +203,126 @@ METHOD_METADATA = {
 }
 
 
+def detect_native_toolchain():
+    cc = os.environ.get("CC") or ("clang" if sys.platform == "darwin" else "cc")
+    if sys.platform == "darwin":
+        shlib = ROOT / "build" / "libfastpalette.dylib"
+        inc_flags = ["-I/opt/homebrew/opt/jpeg-turbo/include", "-I/opt/homebrew/opt/libpng/include"]
+        lib_flags = [
+            "/opt/homebrew/opt/jpeg-turbo/lib/libjpeg.a",
+            "/opt/homebrew/opt/libpng/lib/libpng.a",
+            "-lz", "-lm",
+        ]
+    else:
+        shlib = ROOT / "build" / "libfastpalette.so"
+        inc_flags = []
+        lib_flags = ["-ljpeg", "-lpng", "-lz", "-lm"]
+    return cc, shlib, inc_flags, lib_flags
+
+
+def gce_meta(path: str):
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            f"http://metadata.google.internal/computeMetadata/v1/{path}",
+            headers={"Metadata-Flavor": "Google"},
+        )
+        with urllib.request.urlopen(req, timeout=1.0) as resp:
+            return resp.read().decode("utf-8").strip()
+    except Exception:
+        return None
+
+
+def detect_host_info(c_raw, py_raw, node_raw, java_raw, cc: str):
+    def cmd_out(cmd):
+        try:
+            return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip().splitlines()[0]
+        except Exception:
+            return "unknown"
+
+    if sys.platform == "darwin":
+        cpu = cmd_out(["sysctl", "-n", "machdep.cpu.brand_string"])
+        pcores = cmd_out(["sysctl", "-n", "hw.physicalcpu"])
+        lcores = cmd_out(["sysctl", "-n", "hw.logicalcpu"])
+        os_pretty = platform.platform()
+        jpeg_ver = cmd_out(["/opt/homebrew/opt/jpeg-turbo/bin/cjpeg", "-version"])
+    else:
+        cpu = "unknown"
+        try:
+            out = subprocess.check_output(["lscpu"], text=True, stderr=subprocess.DEVNULL)
+            for line in out.splitlines():
+                if line.startswith("Model name:"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+        except Exception:
+            pass
+        lcores = str(os.cpu_count() or "unknown")
+        pcores = lcores
+        os_pretty = platform.platform()
+        try:
+            for line in Path("/etc/os-release").read_text().splitlines():
+                if line.startswith("PRETTY_NAME="):
+                    os_pretty = line.split("=", 1)[1].strip().strip('"')
+                    break
+        except Exception:
+            pass
+        jpeg_ver = cmd_out(["cjpeg", "-version"])
+        if jpeg_ver == "unknown":
+            jpeg_ver = cmd_out(["dpkg-query", "-W", "-f=${Package} ${Version}", "libjpeg-turbo8-dev"])
+        if jpeg_ver == "unknown":
+            jpeg_ver = cmd_out(["dpkg-query", "-W", "-f=${Package} ${Version}", "libjpeg62-turbo-dev"])
+
+    info = {
+        "platform": platform.platform(),
+        "os_pretty": os_pretty,
+        "machine": platform.machine(),
+        "cpu": cpu,
+        "physical_cores": pcores,
+        "logical_cores": lcores,
+        "compiler": cmd_out([cc, "--version"]),
+        "python": py_raw["python_version"],
+        "pillow": py_raw["pillow_version"],
+        "node": node_raw["node_version"],
+        "node_packages": node_raw["versions"],
+        "libfastpalette": c_raw["libfastpalette_version"],
+        "libjpeg_turbo": jpeg_ver,
+        "libpng": c_raw["libpng_version"],
+    }
+    if sys.platform == "darwin":
+        info["swift"] = cmd_out(["swiftc", "--version"])
+    if java_raw is not None:
+        info["java"] = java_raw["java_version"]
+
+    # Record GCE instance metadata if running on Google Cloud Compute Engine
+    mt = gce_meta("instance/machine-type")
+    if mt:
+        info["cloud_provider"] = "Google Cloud Compute Engine"
+        info["gce_machine_type"] = mt.rsplit("/", 1)[-1]
+        zone = gce_meta("instance/zone")
+        if zone:
+            info["gce_zone"] = zone.rsplit("/", 1)[-1]
+        img = gce_meta("instance/image")
+        if img:
+            info["gce_image"] = img.rsplit("/", 1)[-1]
+        cpu_plat = gce_meta("instance/cpu-platform")
+        if cpu_plat:
+            info["gce_cpu_platform"] = cpu_plat
+    return info
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench-dir", type=Path, required=True)
     ap.add_argument("--node-path", type=str, default="/tmp/fp_repro_node/node_modules")
     ap.add_argument("--out", type=Path, default=ROOT / "paper" / "data" / "competitor_benchmarks_raw.json")
+    ap.add_argument("--skip-swift", action="store_true", default=(sys.platform != "darwin"))
+    ap.add_argument("--skip-java", action="store_true", default=False)
     args = ap.parse_args()
 
+    cc, shlib, inc_flags, lib_flags = detect_native_toolchain()
+
     # Ensure core library & Node addon are built
-    subprocess.check_call(["make", "all", "node"], cwd=ROOT, stdout=subprocess.DEVNULL)
+    subprocess.check_call(["make", f"CC={cc}", "all", "node"], cwd=ROOT, stdout=subprocess.DEVNULL)
 
     # Compile C drivers
     eval_bin = ROOT / "build" / "eval_palette_quality"
@@ -220,32 +331,30 @@ def main():
     java_dir = ROOT / "build" / "java_repro"
     java_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[1/6] Compiling C, Swift, and Java benchmark harnesses...")
+    print(f"[1/6] Compiling native harnesses with {cc} ({platform.system()} {platform.machine()})...")
     subprocess.check_call([
-        "clang", "-O3", "-std=c99", "-Wall", "-Wextra",
-        "-I/opt/homebrew/opt/jpeg-turbo/include", "-I/opt/homebrew/opt/libpng/include",
+        cc, "-O3", "-std=c99", "-Wall", "-Wextra",
+        *inc_flags,
         str(ROOT / "benchmarks/repro/eval_palette_quality.c"),
-        "/opt/homebrew/opt/jpeg-turbo/lib/libjpeg.a",
-        "/opt/homebrew/opt/libpng/lib/libpng.a",
-        "-lz", "-lm", "-o", str(eval_bin),
-    ], stderr=subprocess.DEVNULL)
+        *lib_flags, "-o", str(eval_bin),
+    ])
     subprocess.check_call([
-        "clang", "-O3", "-std=c99", "-Wall", "-Wextra",
+        cc, "-O3", "-std=c99", "-Wall", "-Wextra",
         f"-I{ROOT / 'include'}",
-        "-I/opt/homebrew/opt/jpeg-turbo/include", "-I/opt/homebrew/opt/libpng/include",
+        *inc_flags,
         str(ROOT / "benchmarks/repro/bench_c_rivals.c"),
         str(ROOT / "build/libfastpalette.a"),
-        "/opt/homebrew/opt/jpeg-turbo/lib/libjpeg.a",
-        "/opt/homebrew/opt/libpng/lib/libpng.a",
-        "-lz", "-lm", "-lpthread", "-o", str(c_bin),
-    ], stderr=subprocess.DEVNULL)
-    subprocess.check_call([
-        "swiftc", "-O", str(ROOT / "benchmarks/repro/bench_swift_rivals.swift"),
-        "-o", str(swift_bin),
+        *lib_flags, "-lpthread", "-o", str(c_bin),
     ])
-    subprocess.check_call([
-        "javac", "-d", str(java_dir), str(ROOT / "benchmarks/repro/BenchJavaRivals.java"),
-    ])
+    if not args.skip_swift:
+        subprocess.check_call([
+            "swiftc", "-O", str(ROOT / "benchmarks/repro/bench_swift_rivals.swift"),
+            "-o", str(swift_bin),
+        ])
+    if not args.skip_java:
+        subprocess.check_call([
+            "javac", "-d", str(java_dir), str(ROOT / "benchmarks/repro/BenchJavaRivals.java"),
+        ])
 
     # Record input hashes
     inputs = {}
@@ -256,15 +365,19 @@ def main():
             p = args.bench_dir / fname
             inputs[f"{sz}_{fmt}"] = {"file": fname, "bytes": p.stat().st_size, "sha256": sha256_file(p)}
 
-    print("[2/6] Running C/C++ matched-work benchmark (libfastpalette vs libjpeg-turbo 3.1.3 & libpng 1.6.59)...")
+    print("[2/6] Running C/C++ matched-work benchmark (libfastpalette vs libjpeg-turbo & libpng)...")
     c_raw = json.loads(subprocess.check_output([str(c_bin), str(args.bench_dir)], text=True))
 
-    print("[3/6] Running Swift 6.1 / Apple ecosystem benchmark...")
-    swift_raw = json.loads(subprocess.check_output([
-        str(swift_bin), str(ROOT / "build/libfastpalette.dylib"), str(args.bench_dir),
-    ], text=True))
+    swift_raw = None
+    if not args.skip_swift:
+        print("[3/6] Running Swift / Apple ecosystem benchmark...")
+        swift_raw = json.loads(subprocess.check_output([
+            str(swift_bin), str(shlib), str(args.bench_dir),
+        ], text=True))
+    else:
+        print("[3/6] Skipping Swift / Apple ImageIO benchmark (non-macOS host).")
 
-    print("[4/6] Running Python 3 ecosystem benchmark (Pillow 13 + Rust modern_colorthief)...")
+    print("[4/6] Running Python 3 ecosystem benchmark (Pillow + Rust modern_colorthief)...")
     py_raw = run_python_suite(args.bench_dir)
 
     print("[5/6] Running Node.js ecosystem benchmark (N-API + sharp + colorthief + node-vibrant)...")
@@ -274,21 +387,25 @@ def main():
         "node", str(ROOT / "benchmarks/repro/bench_node_rivals.mjs"), str(args.bench_dir),
     ], text=True, env=env, cwd=ROOT))
 
-    print("[6/6] Running Java 24 / Android AOSP ecosystem benchmark...")
-    java_raw = json.loads(subprocess.check_output([
-        "java", "--enable-native-access=ALL-UNNAMED",
-        "-cp", str(java_dir), "BenchJavaRivals",
-        str(ROOT / "build/libfastpalette.dylib"), str(args.bench_dir),
-    ], text=True))
+    java_raw = None
+    if not args.skip_java:
+        print("[6/6] Running Java Panama FFM / Android AOSP ecosystem benchmark...")
+        java_raw = json.loads(subprocess.check_output([
+            "java", "--enable-native-access=ALL-UNNAMED",
+            "-cp", str(java_dir), "BenchJavaRivals",
+            str(shlib), str(args.bench_dir),
+        ], text=True))
+    else:
+        print("[6/6] Skipping Java Panama FFM benchmark (--skip-java).")
 
     # Post-process: add dispersion stats (median, IQR, 95% CI) + exact CIEDE2000 RMSE for every method!
-    ecosystems_raw = {
-        "c": c_raw["cases"],
-        "swift": swift_raw["cases"],
-        "python": py_raw["cases"],
-        "node": node_raw["cases"],
-        "java": java_raw["cases"],
-    }
+    ecosystems_raw = {"c": c_raw["cases"]}
+    if swift_raw is not None:
+        ecosystems_raw["swift"] = swift_raw["cases"]
+    ecosystems_raw["python"] = py_raw["cases"]
+    ecosystems_raw["node"] = node_raw["cases"]
+    if java_raw is not None:
+        ecosystems_raw["java"] = java_raw["cases"]
 
     ecosystems_out = {}
     for eco, cases in ecosystems_raw.items():
@@ -319,30 +436,8 @@ def main():
             })
         ecosystems_out[eco] = eco_cases
 
-    def cmd_out(cmd):
-        try:
-            return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip().splitlines()[0]
-        except Exception:
-            return "unknown"
-
     report = {
-        "host": {
-            "platform": platform.platform(),
-            "machine": platform.machine(),
-            "cpu": cmd_out(["sysctl", "-n", "machdep.cpu.brand_string"]),
-            "physical_cores": cmd_out(["sysctl", "-n", "hw.physicalcpu"]),
-            "logical_cores": cmd_out(["sysctl", "-n", "hw.logicalcpu"]),
-            "clang": cmd_out(["clang", "--version"]),
-            "swift": cmd_out(["swiftc", "--version"]),
-            "python": py_raw["python_version"],
-            "pillow": py_raw["pillow_version"],
-            "node": node_raw["node_version"],
-            "node_packages": node_raw["versions"],
-            "java": java_raw["java_version"],
-            "libfastpalette": c_raw["libfastpalette_version"],
-            "libjpeg_turbo": cmd_out(["/opt/homebrew/opt/jpeg-turbo/bin/cjpeg", "-version"]),
-            "libpng": c_raw["libpng_version"],
-        },
+        "host": detect_host_info(c_raw, py_raw, node_raw, java_raw, cc),
         "methodology": {
             "timing_boundary": "in_memory_encoded_bytes_to_palette (process startup and disk I/O excluded, except modern_colorthief which reads OS page-cached path; decode, buffer allocation, pixel conversion, and palette extraction included)",
             "comparison_classes": {

@@ -1,0 +1,11 @@
+
+=== SYNCDC-JPEG AUDIT SUMMARY ===
+Total files audited       : 82 (eligible SyncDC=51, fallback=31)
+Bit-exact L1 hist passes  : 82/82 | Palette exact passes: 82/82
+Total interior seams      : 153 | Blind locks: 151/153 (98.69%) | Continuation fallbacks: 2
+  4:2:0 (P=6)             : 25 files | seams=74/75 (98.67%) | exact=25/25
+  4:2:2 (P=4)             : 25 files | seams=74/75 (98.67%) | exact=25/25
+  4:4:4 (P=3)             : 1 files | seams=3/3 (100.00%) | exact=1/1
+  Grayscale (fallback)    : 9 files | exact=9/9
+  DRI!=0 (fallback)       : 16 files | exact=16/16
+  Alt encoders/Q subset   : 30 files (elig=24) | seams=71/72 (98.61%) | exact=30/30

@@ -2,7 +2,7 @@
 
 Full methodology, exact preconditions, negative results, and statistical protocols live in [`CONFERENCE_PAPER.md`](./CONFERENCE_PAPER.md). All raw per-image CSVs, per-run JSON samples, input manifests, and recalculated statistical tables live in [`paper/data/`](./data/) and can be regenerated with `make stats` (`python3 benchmarks/repro/analyze_stats.py`).
 
-**Primary Host:** Apple M3 (8 cores), macOS 26.3 (`arm64`), Apple Clang 17.0.0 (`-O3`), Swift 6.1.2, Python 3.14.3 (`Pillow 13.0.0`), Node.js v25.2.1 (`sharp 0.35.6` / `libvips 8.18.8`, `colorthief 3.5.0`, `node-vibrant 4.0.4`), OpenJDK 24.0.1 (Panama FFM), `libjpeg-turbo 3.1.3`, `libpng 1.6.59`.
+**Primary Host & Verification Fleet (10 Hardware Environments):** Primary analysis on Apple M3 (8 cores, macOS 26.3 `arm64`, Apple Clang 17.0.0 `-O3`, Swift 6.1.2, Python 3.14.3, Node.js v25.2.1, OpenJDK 24.0.1, `libjpeg-turbo 3.1.3`, `libpng 1.6.59`). Externally verified on **4 GCE Linux VMs** (Intel Sapphire Rapids, AMD EPYC Genoa, Google Axion Neoverse-V2, Ampere Altra; GCC 12/13, Clang 14/18, Valgrind `0` leaks) and **5 physical smartphones** on Firebase Test Lab (iPhone 16 Pro, iPhone SE 3, Galaxy S24, Pixel 9 Pro, Galaxy A05s). Raw external artifacts live in [`paper/data/cloud/`](./data/cloud/) and [`paper/data/mobile/`](./data/mobile/).
 
 ---
 
@@ -40,6 +40,24 @@ Each rival runs its idiomatic decode + downscale/subsample + quantizer pipeline 
 | **Java 24 / AOSP** | PNG | **74.180 ms** (`0.462`, **`6.610`**) | Subsampled+AOSP: `205.717 ms` (`1.557`, `7.467`) | Full+AOSP: `342.6 ms` (`7.493`) | **`2.77×`** (`4.62×` vs Full) |
 
 - **1080p Highlights:** Progressive JPEG **`0.420–0.489 ms`** across all 5 ecosystems (`24.3×` vs `libjpeg-turbo 1/8`, `7.2×` vs Apple `ImageIO`, `28.9×` vs `Pillow+draft`, `26.6×` vs `sharp`, `142.8×` vs AOSP); Baseline JPEG **`0.685–0.869 ms`**.
+
+### 1C. External Cross-Architecture Cloud & Physical Mobile Verification (4K UHD `3840×2160`)
+
+All 4 cloud Linux VMs passed `12/12` checks (`gcc`/`clang` unit tests + ASan/UBSan, freestanding `-DFP_NO_PTHREADS=1`, Valgrind `0` leaks, Python/Node/Java24 bindings, `audit_colorspace`, `audit_syncdc` `82/82` bit-exact, `audit_progressive`). All 5 physical phones passed `5/5` SyncDC bit-exactness and produced **`0/75` hex swatch mismatches** across iOS and Android (`ΔE₀₀ = 6.60` Base, `6.67` Prog, `6.61` PNG).
+
+| Hardware Environment | Arch / OS | 4K Base Best (`Speedup vs Rival`) | 4K Prog FP (`Speedup vs Rival`) | 4K PNG FP (`Speedup vs Rival`) |
+|---|---|---:|---:|---:|
+| **Google Axion** (`c4a-standard-8`, Neoverse-V2, 8 vCPU) | ARM64 / Ubuntu 24.04 | **2.56 ms** (`3.44×` vs `ljt 1/8`) | **2.19 ms** (`16.5×` vs `ljt 1/8`) | **75.95 ms** (`1.79×` vs `libpng`) |
+| **AMD EPYC Genoa** (`c3d-standard-8`, 9B14, 8 vCPU) | x86\_64 / Debian 12 | **3.12 ms** (`2.93×` vs `ljt 1/8`) | **2.52 ms** (`19.2×` vs `ljt 1/8`) | **92.85 ms** (`1.68×` vs `libpng`) |
+| **Intel Sapphire Rapids** (`c3-standard-8`, Xeon 8481C, 8 vCPU) | x86\_64 / Ubuntu 24.04 | **3.94 ms** (`2.72×` vs `ljt 1/8`) | **3.15 ms** (`17.3×` vs `ljt 1/8`) | **118.65 ms** (`1.79×` vs `libpng`) |
+| **Ampere Altra** (`t2a-standard-2`, Neoverse-N1, 2 vCPU) | ARM64 / Ubuntu 24.04 | **6.95 ms** (`T=1`, `1.72×` vs `ljt 1/8`) | **2.77 ms** (`19.9×` vs `ljt 1/8`) | **110.89 ms** (`1.58×` vs `libpng`) |
+| **iPhone 16 Pro** (`iPhone17,1`, Apple A18 Pro, 6c) | ARM64 / iOS 18.3.2 | **3.38 ms** (`1.71×` `ImageIO` / `9.7×` GPU) | **1.35 ms** (`6.80×` `ImageIO` / `27.3×` GPU) | `70.87 ms` (`0.95×` `ImageIO`, `−0.75 ΔE₀₀`) |
+| **iPhone SE 3** (`iPhone14,6`, Apple A15 Bionic, 6c) | ARM64 / iOS 18.4 | **4.50 ms** (`1.48×` `ImageIO` / `8.4×` GPU) | **2.10 ms** (`5.87×` `ImageIO` / `21.4×` GPU) | `95.08 ms` (`0.89×` `ImageIO`, `−0.75 ΔE₀₀`) |
+| **Samsung Galaxy S24** (`SC-51E`, Snapdragon 8 Gen 3, 8c) | ARM64 / Android 16 | **2.89 ms** (`3.07×` `androidx` / `8.14×` Full) | **2.54 ms** (`17.3×` `androidx` / `22.6×` Full) | **89.12 ms** (`1.29×` `androidx`, `−1.77 ΔE₀₀`) |
+| **Google Pixel 9 Pro** (`caiman`, Tensor G4, 8c) | ARM64 / Android 15 | **6.51 ms** (`1.62×` `androidx` / `6.32×` Full) | **3.09 ms** (`19.2×` `androidx` / `27.8×` Full) | **110.46 ms** (`1.25×` `androidx`, `−1.77 ΔE₀₀`) |
+| **Samsung Galaxy A05s** (`SM-A057G`, Snapdragon 680, 8c) | ARM64 / Android 15 | **14.08 ms** (`1.68×` `androidx` / `5.79×` Full) | **5.85 ms** (`21.9×` `androidx` / `30.1×` Full) | **194.62 ms** (`1.09×` `androidx`, `−1.77 ΔE₀₀`) |
+
+*Portability & scheduling bugs caught by this multi-device run and fixed in `src/`: (1) AArch64-only NEON guard in `src/fp_quantize.c` and `src/fp_oklab_pca.c` caught by 32-bit Android `armeabi-v7a` builds; (2) 2-vCPU / `big.LITTLE` SyncDC spin-wait contention caught on `t2a-standard-2` and Android EAS, fixed via `sysconf(_SC_NPROCESSORS_ONLN) < 4` guard, bounded spin-then-`sched_yield()` waits, and a `40 KiB` minimum scan threshold in `src/fp_syncdc.c`.*
 
 ---
 

@@ -66,7 +66,7 @@ static uint8_t* load_pixels(const char* path, uint32_t* ow, uint32_t* oh, int* o
   FILE* f = fopen(path, "rb");
   if (!f) return NULL;
   uint8_t sig[4] = {0};
-  (void)fread(sig, 1, 4, f);
+  if (fread(sig, 1, 4, f) != 4) { fclose(f); return NULL; }
   fseek(f, 0, SEEK_SET);
   if (sig[0] == 0x89 && sig[1] == 'P') {
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);

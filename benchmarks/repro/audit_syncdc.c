@@ -53,6 +53,7 @@ static const char* reject_str(int code) {
     case 4: return "not_3comp_gray";
     case 5: return "small_dim";
     case 6: return "small_scan";
+    case 8: return "low_core_count";
     default: return "other";
   }
 }

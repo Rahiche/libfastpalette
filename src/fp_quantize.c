@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#if (defined(__ARM_NEON) || defined(__ARM_NEON__)) && (defined(__aarch64__) || defined(_M_ARM64))
 #  include <arm_neon.h>
 #  define FP_SIMD_NEON 1
 #elif defined(__SSE2__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_AMD64)))

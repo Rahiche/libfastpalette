@@ -1,0 +1,12 @@
+PASS: gcc_test
+PASS: gcc_asan_ubsan
+PASS: clang_test
+PASS: clang_asan_ubsan
+PASS: freestanding_no_pthreads
+PASS: valgrind_zero_leaks
+PASS: python_binding
+PASS: node_napi_binding
+PASS: java24_ffm_binding
+PASS: audit_colorspace
+PASS: audit_syncdc
+PASS: audit_progressive

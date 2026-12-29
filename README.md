@@ -42,6 +42,24 @@ Measured end-to-end (`in-memory encoded_bytes → 16-color palette`, median wall
 
 At **1080p**, Progressive JPEG finishes in **`0.42–0.49 ms`** across all 5 ecosystems (`7.2×–143×` faster than rivals) and Baseline JPEG finishes in **`0.69–0.87 ms`**.
 
+---
+
+## Verified Across 10 Hardware Environments (Cloud Servers + Physical iOS & Android)
+
+Externally verified across **4 cloud Linux VMs** (Intel Sapphire Rapids, AMD EPYC Genoa, Google Axion Neoverse-V2, Ampere Altra — GCC & Clang, ASan+UBSan, Valgrind `0` leaks, Python/Node/Java 24 bindings) and **5 physical smartphones** on Firebase Test Lab (iPhone 16 Pro, iPhone SE 3, Galaxy S24, Pixel 9 Pro, Galaxy A05s — real Apple `ImageIO`/Metal `CIKMeans` & official Maven `androidx.palette:1.0.0`), with **`0/75` cross-device hex swatch mismatches** (`100%` bit-exact palettes across x86\_64, ARM64, iOS, and Android; raw artifacts in [`paper/data/cloud/`](paper/data/cloud/) and [`paper/data/mobile/`](paper/data/mobile/)):
+
+| Hardware Environment | 4K Base JPEG (`Speedup`) | 4K Prog JPEG (`Speedup`) | 4K PNG (`Speedup`) |
+|---|---:|---:|---:|
+| **Google Axion Neoverse-V2** (Ubuntu 24.04 ARM64) | **2.56 ms** (`3.44×` `ljt 1/8`) | **2.19 ms** (`16.5×` `ljt 1/8`) | **75.95 ms** (`1.79×` `libpng`) |
+| **AMD EPYC Genoa** (Debian 12 x86\_64) | **3.12 ms** (`2.93×` `ljt 1/8`) | **2.52 ms** (`19.2×` `ljt 1/8`) | **92.85 ms** (`1.68×` `libpng`) |
+| **Intel Xeon Sapphire Rapids** (Ubuntu 24.04 x86\_64) | **3.94 ms** (`2.72×` `ljt 1/8`) | **3.15 ms** (`17.3×` `ljt 1/8`) | **118.65 ms** (`1.79×` `libpng`) |
+| **Ampere Altra 2-vCPU** (Ubuntu 24.04 ARM64) | **6.95 ms** (`1.72×` `ljt 1/8`) | **2.77 ms** (`19.9×` `ljt 1/8`) | **110.89 ms** (`1.58×` `libpng`) |
+| **iPhone 16 Pro** (Apple A18 Pro, iOS 18.3.2) | **3.38 ms** (`1.71×` `ImageIO` / `9.7×` GPU) | **1.35 ms** (`6.80×` `ImageIO` / `27.3×` GPU) | `70.87 ms` (`0.95×` `ImageIO`, `−0.75 ΔE₀₀`) |
+| **iPhone SE 3** (Apple A15 Bionic, iOS 18.4) | **4.50 ms** (`1.48×` `ImageIO` / `8.4×` GPU) | **2.10 ms** (`5.87×` `ImageIO` / `21.4×` GPU) | `95.08 ms` (`0.89×` `ImageIO`, `−0.75 ΔE₀₀`) |
+| **Samsung Galaxy S24** (Snapdragon 8 Gen 3, Android 16) | **2.89 ms** (`3.07×` `androidx` / `8.14×` Full) | **2.54 ms** (`17.3×` `androidx` / `22.6×` Full) | **89.12 ms** (`1.29×` `androidx`, `−1.77 ΔE₀₀`) |
+| **Google Pixel 9 Pro** (Tensor G4, Android 15) | **6.51 ms** (`1.62×` `androidx` / `6.32×` Full) | **3.09 ms** (`19.2×` `androidx` / `27.8×` Full) | **110.46 ms** (`1.25×` `androidx`, `−1.77 ΔE₀₀`) |
+| **Samsung Galaxy A05s** (Snapdragon 680, Android 15) | **14.08 ms** (`1.68×` `androidx` / `5.79×` Full) | **5.85 ms** (`21.9×` `androidx` / `30.1×` Full) | **194.62 ms** (`1.09×` `androidx`, `−1.77 ΔE₀₀`) |
+
 <p align="center">
   <a href="https://rahiche.github.io/libfastpalette/">
     <img src="https://raw.githubusercontent.com/Rahiche/libfastpalette/main/docs/assets/preview_shootout.png" alt="Interactive 5-Ecosystem Speed Shootout and Multi-Size Scaling Table" width="900" />
@@ -197,6 +215,7 @@ Every table, statistical test, negative result, and benchmark driver is checked 
 - **[Recalculated Statistical Report (`paper/data/stats_report.md`)](paper/data/stats_report.md)**
 - **[Corpus Manifest (`paper/data/corpus_manifest.csv`)](paper/data/corpus_manifest.csv)** & **[Provenance Guide (`paper/data/CORPUS_PROVENANCE.md`)](paper/data/CORPUS_PROVENANCE.md)**
 - **[Raw 5-Ecosystem Competitor Benchmark JSON (`paper/data/competitor_benchmarks_raw.json`)](paper/data/competitor_benchmarks_raw.json)**
+- **[External Cloud Linux Matrix (`paper/data/cloud/`)](paper/data/cloud/)** & **[Physical iOS/Android Mobile Results (`paper/data/mobile/`)](paper/data/mobile/)**
 
 ---
 
@@ -204,8 +223,8 @@ Every table, statistical test, negative result, and benchmark driver is checked 
 - `SyncDC-JPEG` optimizes **single-image tail latency**; offline batch indexing should parallelize across files with `T=1` decoders. Grayscale and `DRI != 0` JPEGs automatically fall back to exact sequential decoding; `3/495` audited interior seams used exact continuation fallback while maintaining `202/202` (`100%`) bit-exactness.
 - Progressive JPEG `Al <= 1` early exit applies strictly when Scan 0 is interleaved DC (`Ss=0, Se=0, Ah=0, Al<=1, ns==num_comps`, `width>=256 || height>=256`); non-interleaved (`ns=1`) and `Al >= 2` streams fall back automatically to `dc_grid` (`~25.8%` bytes skipped). On coarse `Q50` progressive JPEGs, `Al=1` shift rises to `+0.327 ΔE₀₀` vs `Al=0` DC (`+0.443` vs `1/1`).
 - `DIN99d` leads `CIEDE2000` RMSE at all tested `K` and leads all non-CAM16 spaces on `CAM16-UCS` RMSE, while `CAM16-UCS` wins `CAM16-UCS` RMSE and `Oklab` wins `Oklab` RMSE; at `K = 64, 128`, 4-bit `l1_din99d` trails 5-bit `CIELAB` by `+0.062–0.107 ΔE₀₀`.
-- PNG is DEFLATE-bound (no DCT shortcut exists); `libfastpalette` stays near parity with `libpng` (`0.87×–1.04×`) and Apple `ImageIO` (`0.93×` at 4K PNG, with `−0.75 ΔE₀₀` lower RMSE), while eliminating the 33 MB RGBA framebuffer and beating Python/Node/Java stacks (`1.18×–2.77×`).
-- See [`paper/CONFERENCE_PAPER.md`](paper/CONFERENCE_PAPER.md) §7 for all negative results and single-host scope caveats.
+- PNG is DEFLATE-bound (no DCT shortcut exists); `libfastpalette` stays near parity with macOS `libpng` (`0.87×–1.04×`) and Apple `ImageIO` (`0.89×–0.95×` at 4K PNG, with `−0.75 ΔE₀₀` lower RMSE), while running **`1.58×–1.79×`** faster than Linux `libpng`, **`1.09×–1.29×`** faster than Android `BitmapFactory`+`androidx.palette`, and **`1.18×–2.77×`** faster than Python/Node/Java stacks while eliminating the 33 MB RGBA framebuffer.
+- See [`paper/CONFERENCE_PAPER.md`](paper/CONFERENCE_PAPER.md) §6.5 and §7 for all 10-device findings, negative results, and cross-platform fixes.
 
 ## License
 

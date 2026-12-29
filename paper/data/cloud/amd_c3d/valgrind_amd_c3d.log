@@ -1,0 +1,28 @@
+==5001== Memcheck, a memory error detector
+==5001== Copyright (C) 2002-2022, and GNU GPL'd, by Julian Seward et al.
+==5001== Using Valgrind-3.19.0 and LibVEX; rerun with -h for copyright info
+==5001== Command: ./build/test_core
+==5001== 
+libfastpalette v0.2.0 core test suite:
+  [PASS] DIN99d exact round-trip (4,096 grid points, max_rgb_err=0)
+  [PASS] Raw RGBA exact + L1 Oklab/DIN99d gradient (cnt=16, pop=65536)
+  [PASS] AmbiL1 NV12 (BT.601 128K + BT.709 38.4K trilinear + auto-letterbox + cut snap)
+  [PASS] PNG streaming zero-framebuffer decode (64x64, cnt=16)
+  [PASS] JPEG SyncDC/fallback (tests/fixtures/sample_nonrst.jpg: fmt=7, elig=1, mcu=6, n=16, memcmp==0, SparseAC_px=393216)
+  [PASS] JPEG SyncDC/fallback (tests/fixtures/sample_422_nonrst.jpg: fmt=7, elig=1, mcu=4, n=16, memcmp==0, SparseAC_px=393216)
+  [PASS] JPEG SyncDC/fallback (tests/fixtures/sample_444_nonrst.jpg: fmt=7, elig=1, mcu=3, n=16, memcmp==0, SparseAC_px=393216)
+  [PASS] JPEG SyncDC/fallback (tests/fixtures/sample_gray_nonrst.jpg: fmt=1, elig=0, mcu=0, n=16, memcmp==0, SparseAC_px=6144)
+  [PASS] JPEG SyncDC/fallback (tests/fixtures/sample_dri8.jpg: fmt=1, elig=0, mcu=0, n=16, memcmp==0, SparseAC_px=6144)
+  [PASS] Progressive JPEG (tests/fixtures/sample_prog_al1.jpg: fast=1, grid=0, Al=1, ns=3, consumed=6873/101467 B)
+  [PASS] Progressive JPEG (tests/fixtures/sample_prog_al2.jpg: fast=0, grid=1, Al=2, ns=3, consumed=62156/101520 B)
+  [PASS] Progressive JPEG (tests/fixtures/sample_prog_noninterleaved.jpg: fast=0, grid=1, Al=1, ns=1, consumed=62059/101423 B)
+ALL CORE TESTS PASSED!
+==5001== 
+==5001== HEAP SUMMARY:
+==5001==     in use at exit: 0 bytes in 0 blocks
+==5001==   total heap usage: 137 allocs, 137 frees, 10,345,800 bytes allocated
+==5001== 
+==5001== All heap blocks were freed -- no leaks are possible
+==5001== 
+==5001== For lists of detected and suppressed errors, rerun with: -s
+==5001== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)

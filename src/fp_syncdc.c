@@ -1,4 +1,4 @@
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
 #  define _POSIX_C_SOURCE 200112L
 #endif
 
@@ -40,6 +40,8 @@ int32_t fp_decode_jpeg_syncdc_to_l1(
 #else
 
 #include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
 
 /*
  * SyncDC-JPEG: Bit-Exact Parallel Decoding of Non-Restart (DRI=0) Baseline JPEGs
@@ -57,6 +59,7 @@ int32_t fp_decode_jpeg_syncdc_to_l1(
 #define SYNCDC_THREADS    4
 #define SYNCDC_MAX_CK     16
 #define SYNCDC_BURN_B     512
+#define SYNCDC_MIN_SCAN_B 40000u
 
 typedef struct {
   const uint8_t* ptr;
@@ -533,13 +536,36 @@ static inline void sdc_cpu_pause(void) {
 #endif
 }
 
+static inline void sdc_spin_wait(uint32_t* spins) {
+  if (++(*spins) < 1024u) {
+    sdc_cpu_pause();
+  } else {
+    sched_yield();
+  }
+}
+
+static int sdc_online_cpus(void) {
+  static int cached = 0;
+  int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+  if (v > 0) return v;
+#ifdef _SC_NPROCESSORS_ONLN
+  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  v = (n > 0) ? (int)n : SYNCDC_THREADS;
+#else
+  v = SYNCDC_THREADS;
+#endif
+  __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
+  return v;
+}
+
 static void sdc_pool_barrier(SdcPool* p) {
   int g = __atomic_load_n(&p->bar_gen, __ATOMIC_ACQUIRE);
   if (__atomic_add_fetch(&p->bar_cnt, 1, __ATOMIC_ACQ_REL) == SYNCDC_THREADS) {
     __atomic_store_n(&p->bar_cnt, 0, __ATOMIC_RELEASE);
     __atomic_add_fetch(&p->bar_gen, 1, __ATOMIC_ACQ_REL);
   } else {
-    while (__atomic_load_n(&p->bar_gen, __ATOMIC_ACQUIRE) == g) sdc_cpu_pause();
+    uint32_t spins = 0u;
+    while (__atomic_load_n(&p->bar_gen, __ATOMIC_ACQUIRE) == g) sdc_spin_wait(&spins);
   }
 }
 
@@ -951,6 +977,15 @@ static int32_t sdc_decode_common(
   memset(&diag, 0, sizeof(diag));
   diag.threads = SYNCDC_THREADS;
 
+  if (sdc_online_cpus() < SYNCDC_THREADS) {
+    diag.reject_code = 8;
+    pthread_mutex_lock(&g_sdc_pool.api_mu);
+    g_sdc_last_diag = diag;
+    pthread_mutex_unlock(&g_sdc_pool.api_mu);
+    free(dec);
+    return FP_ERR_UNSUPPORTED_FMT;
+  }
+
   const uint8_t* se = NULL;
   int is_rgb_ids = 0;
   int reject_code = 1;
@@ -966,7 +1001,7 @@ static int32_t sdc_decode_common(
     return FP_ERR_UNSUPPORTED_FMT;
   }
   diag.scan_bytes = (size_t)(se - ss);
-  if (diag.scan_bytes < (size_t)(SYNCDC_THREADS * (SYNCDC_BURN_B + 2048))) {
+  if (diag.scan_bytes < (size_t)SYNCDC_MIN_SCAN_B) {
     diag.reject_code = 6;
     pthread_mutex_lock(&g_sdc_pool.api_mu);
     g_sdc_last_diag = diag;
@@ -1029,8 +1064,11 @@ static int32_t sdc_decode_common(
   pthread_mutex_unlock(&g_sdc_pool.mu);
 
   sdc_run_slice(&g_sdc_pool, 0);
-  while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
-    sdc_cpu_pause();
+  {
+    uint32_t spins = 0u;
+    while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
+      sdc_spin_wait(&spins);
+    }
   }
 
   /* Stitch all slices k=0..T-1 with exact continuation fallback */
@@ -1120,8 +1158,11 @@ next_slice:;
     if (ok) {
       sdc_emit_l1_chunk(&g_sdc_pool, 0);
     }
-    while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
-      sdc_cpu_pause();
+    {
+      uint32_t spins = 0u;
+      while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
+        sdc_spin_wait(&spins);
+      }
     }
     if (!ok) {
       pthread_mutex_unlock(&g_sdc_pool.api_mu);

@@ -1,0 +1,29 @@
+{
+  "stress_protocol": {
+    "lcg": "rng = rng * 1664525u + 1013904223u",
+    "eval_seed": "0xCAFEBABE",
+    "n_local_pairs": 4000,
+    "local_range_de00": [0.5, 5.0],
+    "n_global_pairs": 4000,
+    "reference_metric": "CIEDE2000 (eps=216/24389, kappa=841/108)",
+    "asinh_fit_seed": "0xDEADBEEF",
+    "asinh_params": {"wL": 0.481, "kL": 0.471, "l0": 0.577, "kC": 14.43, "train_local_stress": 15.18}
+  },
+  "clustering_protocol": {
+    "init": "deterministic top-down weighted oblique PCA variance splitting (6 power-iter from [1.0, 0.37, 0.19])",
+    "refinement": "Jancey k-means alpha=1.25 with final iteration snapped to alpha=1.0",
+    "iterations_l1_4bit": 3,
+    "iterations_wu_5bit": 8,
+    "pixel_eval_stride": 19
+  },
+  "spaces": [
+    {"space": "cielab", "max_rgb_roundtrip_err": 0, "local_stress": 31.28, "global_stress": 22.33, "median_ns_per_color": 48.72, "iqr_ns": 0.09},
+    {"space": "oklab", "max_rgb_roundtrip_err": 0, "local_stress": 26.03, "global_stress": 22.11, "median_ns_per_color": 47.39, "iqr_ns": 0.13},
+    {"space": "din99d", "max_rgb_roundtrip_err": 0, "local_stress": 12.14, "global_stress": 13.75, "median_ns_per_color": 95.66, "iqr_ns": 0.10},
+    {"space": "jzazbz203", "max_rgb_roundtrip_err": 0, "local_stress": 27.73, "global_stress": 22.97, "median_ns_per_color": 128.89, "iqr_ns": 0.17},
+    {"space": "cam16_ucs", "max_rgb_roundtrip_err": 0, "local_stress": 34.65, "global_stress": 20.38, "median_ns_per_color": 243.29, "iqr_ns": 0.12},
+    {"space": "oklab_wL", "max_rgb_roundtrip_err": 0, "local_stress": 24.09, "global_stress": 17.35, "median_ns_per_color": 47.68, "iqr_ns": 0.10},
+    {"space": "oklab_asinh", "max_rgb_roundtrip_err": 0, "local_stress": 15.60, "global_stress": 14.57, "median_ns_per_color": 107.15, "iqr_ns": 0.15},
+    {"space": "oklab_ce5", "max_rgb_roundtrip_err": 0, "local_stress": 17.47, "global_stress": 14.24, "median_ns_per_color": 96.96, "iqr_ns": 0.08}
+  ]
+}
