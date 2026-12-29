@@ -461,7 +461,7 @@
       <div class="halo-stage">
         <canvas id="haloCanvas" width="1100" height="680"></canvas>
         <div class="tv-bezel">
-          <video id="demoVideo" src="assets/halo_reel.mp4" autoplay muted loop playsinline controls></video>
+          <video id="demoVideo" crossorigin="anonymous" autoplay muted loop playsinline controls></video>
           <div id="splitDivider" class="split-divider" style="display:none;"></div>
           <div id="labelLeft" class="split-label left" style="display:none;">libfastpalette AmbiL1 &middot; Oklab + Auto-Letterbox</div>
           <div id="labelRight" class="split-label right" style="display:none;">Classic RGB Avg (Hyperion) &middot; Lag + Black Bars</div>
@@ -498,14 +498,16 @@
       </div>
 
       <div class="control-row">
-        <div class="btn-group">
-          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;margin-right:4px;">JUMP TO SCENE:</span>
-          <button class="chip" data-seek="0.2">1. Sahara Sunset Pan</button>
-          <button class="chip cinema-pill" data-seek="4.3">2. 2.39:1 Cinema Letterbox &#9733;</button>
-          <button class="chip" data-seek="8.2">3. Morpho Hard Cut</button>
-          <button class="chip" data-seek="12.2">4. Alpine High-Key</button>
+        <div class="btn-group" id="videoPresetBtns">
+          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;margin-right:4px;">REAL VIDEO REELS:</span>
+          <button class="chip active" data-video="bluemoon">&#127754; Ocean &amp; Surf Cinema (HD)</button>
+          <button class="chip" data-video="fireworks">&#127878; Fireworks (1080p)</button>
+          <button class="chip cinema-pill" data-video="sintel">&#127916; Sintel Cinema (2.39:1)</button>
+          <button class="chip" data-video="oceans">&#128044; Deep Oceans</button>
+          <button class="chip" data-video="flower">&#127800; Macro Bloom</button>
+          <button class="chip" data-video="offline">&#129514; Offline C99 Test</button>
         </div>
-        <span id="timeLabel" style="font-size:0.8rem;color:var(--muted);font-variant-numeric:tabular-nums;">0.0s / 16.0s</span>
+        <span id="timeLabel" style="font-size:0.8rem;color:var(--muted);font-variant-numeric:tabular-nums;">0.0s / --</span>
       </div>
     </div>
 
@@ -634,8 +636,48 @@ let NATIVE_BACKEND = false;
 let compareMode = "ambient";
 let glowMult = 1.20;
 let showLeds = false;
-let customVideoActive = false;
+let customVideoActive = true;
+let curVideoKey = "bluemoon";
 let curEco = "swift", curFmt = "prog", curSize = 3840;
+
+const VIDEO_PRESETS = {
+  bluemoon: {
+    url: "https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-720p.mp4",
+    startAt: 6.0,
+    live: true,
+    label: "Ocean & Surf Cinema (HD)"
+  },
+  fireworks: {
+    url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/4/4c/Fireworks_Naperville_2022.webm/Fireworks_Naperville_2022.webm.1080p.vp9.webm",
+    startAt: 0.0,
+    live: true,
+    label: "Fireworks (1080p)"
+  },
+  sintel: {
+    url: "https://storage.googleapis.com/shaka-demo-assets/sintel-mp4-only/v-0720p-2500k-libx264.mp4",
+    startAt: 52.0,
+    live: true,
+    label: "Sintel Cinema (2.39:1)"
+  },
+  oceans: {
+    url: "https://vjs.zencdn.net/v/oceans.mp4",
+    startAt: 2.0,
+    live: true,
+    label: "Deep Oceans"
+  },
+  flower: {
+    url: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    startAt: 0.0,
+    live: true,
+    label: "Macro Bloom"
+  },
+  offline: {
+    url: "assets/halo_reel.mp4",
+    startAt: 4.3,
+    live: false,
+    label: "Offline C99 Test"
+  }
+};
 
 const video = document.getElementById("demoVideo");
 const canvas = document.getElementById("haloCanvas");
@@ -875,18 +917,42 @@ document.getElementById("playPauseBtn").addEventListener("click", (e) => {
 document.getElementById("glowSlider").addEventListener("input", (e) => { glowMult = Number(e.target.value) / 100; });
 document.getElementById("showLedsChk").addEventListener("change", (e) => { showLeds = e.target.checked; });
 
-document.querySelectorAll("[data-seek]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    if (customVideoActive) {
-      customVideoActive = false;
-      video.src = "assets/halo_reel.mp4";
-      video.muted = true;
-    }
-    video.currentTime = Number(btn.dataset.seek);
-    if (video.paused) video.play();
-    document.getElementById("playPauseBtn").textContent = "Pause";
+function selectVideoPreset(key) {
+  const preset = VIDEO_PRESETS[key] || VIDEO_PRESETS.offline;
+  curVideoKey = key;
+  customVideoActive = preset.live;
+  liveAmbiState = null;
+  liveRgbState = null;
+  document.querySelectorAll("#videoPresetBtns [data-video]").forEach(b => {
+    b.classList.toggle("active", b.dataset.video === key);
   });
+  video.crossOrigin = "anonymous";
+  video.src = preset.url;
+  video.muted = true;
+  const seekOnLoad = () => {
+    if (preset.startAt > 0 && video.duration && preset.startAt < video.duration - 2) {
+      video.currentTime = preset.startAt;
+    }
+    video.play().catch(() => {});
+    video.removeEventListener("loadedmetadata", seekOnLoad);
+  };
+  video.addEventListener("loadedmetadata", seekOnLoad);
+  video.play().catch(() => {});
+  document.getElementById("playPauseBtn").textContent = "Pause";
+}
+
+video.addEventListener("error", () => {
+  if (curVideoKey !== "offline") {
+    selectVideoPreset("offline");
+  }
 });
+
+document.querySelectorAll("#videoPresetBtns [data-video]").forEach(btn => {
+  btn.addEventListener("click", () => selectVideoPreset(btn.dataset.video));
+});
+
+// Start with smooth real-life HD Ocean & Surf cinema video!
+selectVideoPreset("bluemoon");
 
 function hexToRgb(h) {
   const v = parseInt(h.slice(1), 16);
