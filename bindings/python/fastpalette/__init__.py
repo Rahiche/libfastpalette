@@ -51,6 +51,15 @@ class _FpImageInfo(ctypes.Structure):
     ]
 
 
+class _FpAmbiCrop(ctypes.Structure):
+    _fields_ = [
+        ("top", ctypes.c_uint32),
+        ("bottom", ctypes.c_uint32),
+        ("left", ctypes.c_uint32),
+        ("right", ctypes.c_uint32),
+    ]
+
+
 class _FpAmbiZone(ctypes.Structure):
     _fields_ = [
         ("argb", ctypes.c_uint32),
@@ -159,6 +168,25 @@ def _lib() -> ctypes.CDLL:
         lib.fp_ambil1_create.restype = ctypes.c_void_p
         lib.fp_ambil1_destroy.argtypes = [ctypes.c_void_p]
         lib.fp_ambil1_destroy.restype = None
+        lib.fp_ambil1_detect_crop_nv12.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.POINTER(_FpAmbiCrop),
+        ]
+        lib.fp_ambil1_detect_crop_nv12.restype = ctypes.c_int32
+        lib.fp_ambil1_extract_nv12_crop.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.POINTER(_FpAmbiCrop),
+            ctypes.POINTER(_FpAmbiZone),
+        ]
+        lib.fp_ambil1_extract_nv12_crop.restype = ctypes.c_int32
         lib.fp_ambil1_extract_nv12.argtypes = [
             ctypes.c_void_p,
             ctypes.c_char_p,
@@ -288,9 +316,32 @@ class AmbiL1:
     def __del__(self) -> None:
         self.close()
 
-    def extract_nv12(self, nv12: bytes, width: int, height: int, stride: int = 4) -> List[AmbiZone]:
+    def detect_crop_nv12(self, nv12: bytes, width: int, height: int) -> tuple[int, int, int, int]:
+        crop = _FpAmbiCrop()
+        rc = _lib().fp_ambil1_detect_crop_nv12(nv12, len(nv12), width, height, ctypes.byref(crop))
+        if rc != FP_OK:
+            raise RuntimeError(f"fp_ambil1_detect_crop_nv12 failed with code {rc}")
+        return (crop.top, crop.bottom, crop.left, crop.right)
+
+    def extract_nv12(
+        self,
+        nv12: bytes,
+        width: int,
+        height: int,
+        stride: int = 4,
+        auto_crop: bool = False,
+    ) -> List[AmbiZone]:
         zones = (_FpAmbiZone * FP_AMBI_ZONES)()
-        rc = _lib().fp_ambil1_extract_nv12(self._ctx, nv12, len(nv12), width, height, stride, zones)
+        if auto_crop:
+            crop = _FpAmbiCrop()
+            rc = _lib().fp_ambil1_detect_crop_nv12(nv12, len(nv12), width, height, ctypes.byref(crop))
+            if rc != FP_OK:
+                raise RuntimeError(f"fp_ambil1_detect_crop_nv12 failed with code {rc}")
+            rc = _lib().fp_ambil1_extract_nv12_crop(
+                self._ctx, nv12, len(nv12), width, height, stride, ctypes.byref(crop), zones
+            )
+        else:
+            rc = _lib().fp_ambil1_extract_nv12(self._ctx, nv12, len(nv12), width, height, stride, zones)
         if rc != FP_OK:
             raise RuntimeError(f"fp_ambil1_extract_nv12 failed with code {rc}")
         return [AmbiZone(zones[i].argb, zones[i].L, zones[i].a, zones[i].b) for i in range(FP_AMBI_ZONES)]

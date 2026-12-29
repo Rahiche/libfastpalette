@@ -128,10 +128,29 @@ static void test_ambil1_nv12_and_smoother(void) {
   fp_ambil1_smoother_step(&sm, cut, z_sm);
   assert(z_sm[0].argb == z_fast[10].argb);
 
+  /* Test 2.39:1 letterbox detection (top 28 rows & bottom 28 rows black Y=16) */
+  for (uint32_t y = 0; y < 28; ++y) {
+    memset(nv12 + (size_t)y * w, 16, w);
+    memset(nv12 + (size_t)(h - 1 - y) * w, 16, w);
+  }
+  FpAmbiCrop crop;
+  assert(fp_ambil1_detect_crop_nv12(nv12, y_sz + uv_sz, w, h, &crop) == FP_OK);
+  assert(crop.top >= 26 && crop.top <= 34 && crop.bottom >= 26 && crop.bottom <= 34);
+  assert(crop.left == 0 && crop.right == 0);
+
+  FpAmbiZone z_cropped[FP_AMBI_ZONES];
+  assert(fp_ambil1_extract_nv12_crop(fast_ctx, nv12, y_sz + uv_sz, w, h, 2, &crop, z_cropped) == FP_OK);
+  assert(((z_cropped[0].argb >> 16) & 0xFFu) > 180); /* Skips black bar into vivid red */
+
+  /* Negative test: pure fade-to-black frame must NOT trigger letterbox crop */
+  memset(nv12, 16, y_sz);
+  assert(fp_ambil1_detect_crop_nv12(nv12, y_sz + uv_sz, w, h, &crop) == FP_OK);
+  assert(crop.top == 0 && crop.bottom == 0 && crop.left == 0 && crop.right == 0);
+
   fp_ambil1_destroy(fast_ctx);
   fp_ambil1_destroy(tri_ctx);
   free(nv12);
-  printf("  [PASS] AmbiL1 NV12 (BT.601 128K + BT.709 38.4K trilinear + deadband-EMA cut snap)\n");
+  printf("  [PASS] AmbiL1 NV12 (BT.601 128K + BT.709 38.4K trilinear + auto-letterbox + cut snap)\n");
 }
 
 static void test_optional_jpeg_file(const char* path) {
@@ -155,7 +174,9 @@ static void test_optional_jpeg_file(const char* path) {
   assert(fp_quantize_encoded(data, (size_t)sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_SPARSE_AC, c_sac, &n_sac, &i_sac) == FP_OK);
 
   /* SyncDC-JPEG must produce bit-identical palette to sequential DC! */
+#if !defined(FP_NO_PTHREADS) && !defined(_WIN32)
   assert(i_par.format == FP_FMT_JPEG_SYNCDC);
+#endif
   assert(n_seq == n_par);
   assert(memcmp(c_seq, c_par, n_seq * sizeof(FpColor)) == 0);
   /* SparseAC-DC must conserve exact pixel area width*height */

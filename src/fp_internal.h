@@ -4,6 +4,13 @@
 #include "fast_palette.h"
 #include <string.h>
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#  include <arm_neon.h>
+#  define FP_INTERNAL_NEON 1
+#endif
+
+#define FP_ERR_NEED_FALLBACK -10
+
 #define FP_HIST_BITS 5
 #define FP_HIST_MAX  32
 #define FP_HIST_SIDE 33
@@ -133,6 +140,90 @@ static inline void fp_hist_sub_rgb_w(FpHist* h, uint8_t r, uint8_t g, uint8_t b,
   h->exact_overflow = 1;
 }
 
+typedef struct {
+  uint32_t w;
+  uint32_t r;
+  uint32_t g;
+  uint32_t b;
+} FpL1Bin;
+
+/* Direct 64 KiB L1-resident AoS histogram (12x smaller than FpHist, zero FP64 m2) */
+typedef struct {
+  FpL1Bin  bins[4096];
+  uint32_t exact_keys[FP_EXACT_HT_SIZE];
+  uint32_t exact_counts[FP_EXACT_HT_SIZE];
+  uint32_t exact_unique;
+  uint32_t exact_limit;
+  uint8_t  exact_overflow;
+  uint32_t total_pixels;
+  uint32_t chroma_diff;
+  uint32_t gray[256];
+} FpL1Hist;
+
+static inline void fp_l1_init(FpL1Hist* h, uint32_t max_colors) {
+  memset(h, 0, sizeof(*h));
+  h->exact_limit = max_colors > FP_MAX_COLORS ? FP_MAX_COLORS : max_colors;
+}
+
+static inline void fp_l1_track_exact(FpL1Hist* h, uint8_t r, uint8_t g, uint8_t b, uint32_t w) {
+  uint32_t key = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+  uint32_t slot = ((key * 2654435761u) >> 23) & FP_EXACT_HT_MASK;
+  for (uint32_t probe = 0; probe < FP_EXACT_HT_SIZE; ++probe) {
+    uint32_t k = h->exact_keys[slot];
+    if (k == key) {
+      h->exact_counts[slot] += w;
+      return;
+    }
+    if (k == 0u) {
+      if (h->exact_unique >= h->exact_limit) {
+        h->exact_overflow = 1;
+        return;
+      }
+      h->exact_keys[slot] = key;
+      h->exact_counts[slot] = w;
+      h->exact_unique++;
+      return;
+    }
+    slot = (slot + 1u) & FP_EXACT_HT_MASK;
+  }
+  h->exact_overflow = 1;
+}
+
+static inline void fp_l1_add_rgb(FpL1Hist* h, uint8_t r, uint8_t g, uint8_t b) {
+  uint32_t idx = (((uint32_t)r >> 4) << 8) | (((uint32_t)g >> 4) << 4) | ((uint32_t)b >> 4);
+#if defined(FP_INTERNAL_NEON)
+  uint32x4_t cur = vld1q_u32(&h->bins[idx].w);
+  uint32x4_t add = {1u, (uint32_t)r, (uint32_t)g, (uint32_t)b};
+  vst1q_u32(&h->bins[idx].w, vaddq_u32(cur, add));
+#else
+  h->bins[idx].w += 1u;
+  h->bins[idx].r += (uint32_t)r;
+  h->bins[idx].g += (uint32_t)g;
+  h->bins[idx].b += (uint32_t)b;
+#endif
+  h->total_pixels += 1u;
+  h->chroma_diff |= (uint32_t)((r ^ g) | (g ^ b));
+  if (h->chroma_diff == 0u) h->gray[r] += 1u;
+  if (!h->exact_overflow) {
+    fp_l1_track_exact(h, r, g, b, 1u);
+  }
+}
+
+static inline void fp_l1_add_rgb_w(FpL1Hist* h, uint8_t r, uint8_t g, uint8_t b, uint32_t w) {
+  if (w == 0u) return;
+  uint32_t idx = (((uint32_t)r >> 4) << 8) | (((uint32_t)g >> 4) << 4) | ((uint32_t)b >> 4);
+  h->bins[idx].w += w;
+  h->bins[idx].r += (uint32_t)r * w;
+  h->bins[idx].g += (uint32_t)g * w;
+  h->bins[idx].b += (uint32_t)b * w;
+  h->total_pixels += w;
+  h->chroma_diff |= (uint32_t)((r ^ g) | (g ^ b));
+  if (h->chroma_diff == 0u) h->gray[r] += w;
+  if (!h->exact_overflow) {
+    fp_l1_track_exact(h, r, g, b, w);
+  }
+}
+
 /* Quantize an accumulated histogram into out_colors (sorted descending by population). */
 int32_t fp_quantize_hist(
     FpHist* h,
@@ -195,6 +286,36 @@ int32_t fp_quantize_oklab_pca_raw(
     uint32_t width,
     uint32_t height,
     int channel_fmt, /* 0=RGBA, 1=BGRA, 2=RGB, 3=ARGB32 */
+    uint32_t max_colors,
+    uint32_t flags,
+    FpColor* out_colors,
+    uint32_t* out_count,
+    FpImageInfo* out_info);
+
+/* Direct-L1 64 KiB decoder entry points (zero 842 KiB FpHist allocation) */
+int32_t fp_decode_jpeg_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info);
+
+int32_t fp_decode_jpeg_syncdc_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info);
+
+int32_t fp_decode_png_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info);
+
+int32_t fp_quantize_l1_hist(
+    FpL1Hist* h,
     uint32_t max_colors,
     uint32_t flags,
     FpColor* out_colors,

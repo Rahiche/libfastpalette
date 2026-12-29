@@ -6,7 +6,7 @@ import fastpalette as fp  # noqa: E402
 
 
 def main() -> None:
-    assert fp.version() == "0.1.0"
+    assert fp.version() == "0.2.0"
     fixture = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "sample_nonrst.jpg"
     data = fixture.read_bytes()
 

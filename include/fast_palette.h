@@ -70,7 +70,7 @@ typedef struct {
   uint8_t  iterations;
 } FpImageInfo;
 
-/* Library version string ("0.1.0") */
+/* Library version string ("0.2.0") */
 FP_EXPORT const char* fp_version(void);
 
 /* Extract palette from raw pixel buffers */
@@ -138,8 +138,15 @@ FP_EXPORT void  fp_aligned_free(void* ptr);
 #define FP_AMBI_ZONES              32u /* 10 top + 10 bottom + 6 left + 6 right */
 #define FP_AMBI_BT601              0u  /* SD / JPEG / ffmpeg default limited-range BT.601 */
 #define FP_AMBI_BT709              1u  /* HD / UHD broadcast limited-range BT.709 */
-#define FP_AMBI_MODE_FAST_128K     0u  /* 128 KiB direct 16x32x32 LUT (~127 us 1080p, 1.45 dE00) */
-#define FP_AMBI_MODE_TRILINEAR_38K 1u  /* 38.4 KiB pure-int 17^3 trilinear LUT (~378 us 1080p, 0.44 dE00) */
+#define FP_AMBI_MODE_FAST_128K     0u  /* 128 KiB direct 16x32x32 LUT (1.45 dE00) */
+#define FP_AMBI_MODE_TRILINEAR_38K 1u  /* 38.4 KiB pure-int 17^3 NEON trilinear LUT (0.44 dE00) */
+
+typedef struct {
+  uint32_t top;    /* Letterbox bar height at top in pixels */
+  uint32_t bottom; /* Letterbox bar height at bottom in pixels */
+  uint32_t left;   /* Pillarbox bar width at left in pixels */
+  uint32_t right;  /* Pillarbox bar width at right in pixels */
+} FpAmbiCrop;
 
 typedef struct {
   uint32_t argb; /* 0xFFRRGGBB ready for LED controllers (WLED / Hyperion / HomeKit) */
@@ -161,7 +168,26 @@ typedef struct {
 FP_EXPORT FpAmbiL1* fp_ambil1_create(uint32_t colorspace, uint32_t mode);
 FP_EXPORT void      fp_ambil1_destroy(FpAmbiL1* ctx);
 
-/* Extract 32 non-overlapping border zones directly from planar NV12 (Y plane + interleaved UV plane) */
+/* Detect symmetric cinema letterbox (2.39:1 / 21:9) or 4:3 pillarbox black bars directly on NV12 Y plane (~2 us) */
+FP_EXPORT int32_t fp_ambil1_detect_crop_nv12(
+    const uint8_t* nv12,
+    size_t len,
+    uint32_t width,
+    uint32_t height,
+    FpAmbiCrop* out_crop);
+
+/* Extract 32 non-overlapping border zones directly from planar NV12 with optional active-picture crop */
+FP_EXPORT int32_t fp_ambil1_extract_nv12_crop(
+    const FpAmbiL1* ctx,
+    const uint8_t* nv12,
+    size_t len,
+    uint32_t width,
+    uint32_t height,
+    uint32_t stride,
+    const FpAmbiCrop* crop,
+    FpAmbiZone out_zones[FP_AMBI_ZONES]);
+
+/* Extract 32 non-overlapping border zones directly from planar NV12 (full frame) */
 FP_EXPORT int32_t fp_ambil1_extract_nv12(
     const FpAmbiL1* ctx,
     const uint8_t* nv12,

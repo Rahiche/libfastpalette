@@ -102,12 +102,7 @@ uint32_t fp_din99d_to_argb(float L99, float a99, float b99) {
   return 0xFF000000u | ((uint32_t)r8 << 16) | ((uint32_t)g8 << 8) | (uint32_t)b8;
 }
 
-typedef struct {
-  uint32_t w;
-  uint32_t r;
-  uint32_t g;
-  uint32_t b;
-} FpL1Bin;
+/* FpL1Bin is defined in fp_internal.h */
 
 typedef struct {
   float L, a, b;
@@ -675,6 +670,96 @@ int32_t fp_quantize_oklab_pca_raw(
   uint32_t polish = (flags & FP_FLAG_WU_ONLY) ? 0u : 3u;
   int32_t st = fp_pca_cluster_points(
       pts, m, max_colors, polish, (chroma_diff == 0u) ? 1 : 0, use_din99d, out_colors, out_count, out_info);
+  free(pts);
+  return st;
+}
+
+int32_t fp_quantize_l1_hist(
+    FpL1Hist* h,
+    uint32_t max_colors,
+    uint32_t flags,
+    FpColor* out_colors,
+    uint32_t* out_count,
+    FpImageInfo* out_info) {
+  if (!h || h->total_pixels == 0u) {
+    *out_count = 0u;
+    return FP_ERR_NO_PIXELS;
+  }
+  if (max_colors > FP_MAX_COLORS) max_colors = FP_MAX_COLORS;
+  int use_din99d = (flags & FP_FLAG_DIN99D) ? 1 : 0;
+
+  if (!h->exact_overflow && h->exact_unique > 0u && h->exact_unique <= max_colors) {
+    uint32_t n = 0u;
+    for (uint32_t i = 0; i < FP_EXACT_HT_SIZE; ++i) {
+      uint32_t key = h->exact_keys[i];
+      if (key == 0u) continue;
+      float L, a, b;
+      fp_srgb_f32_to_oklab(
+          (float)((key >> 16) & 0xFFu),
+          (float)((key >> 8) & 0xFFu),
+          (float)(key & 0xFFu),
+          &L, &a, &b);
+      out_colors[n].argb = key;
+      out_colors[n].population = h->exact_counts[i];
+      out_colors[n].L = L;
+      out_colors[n].a = a;
+      out_colors[n].b = b;
+      out_colors[n].chroma = sqrtf(a * a + b * b);
+      n++;
+    }
+    fp_pca_sort_desc(out_colors, n);
+    *out_count = n;
+    if (out_info) {
+      out_info->unique_bins = n;
+      out_info->is_grayscale = (h->chroma_diff == 0u) ? 1 : 0;
+      out_info->is_exact = 1;
+      out_info->iterations = 0;
+    }
+    return FP_OK;
+  }
+
+  if (h->chroma_diff == 0u && max_colors > 16u) {
+    FpPcaPt gpts[256];
+    uint32_t gm = 0u;
+    for (uint32_t v = 0; v < 256u; ++v) {
+      if (h->gray[v] == 0u) continue;
+      float L, a, b;
+      to_chart(use_din99d, (float)v, (float)v, (float)v, &L, &a, &b);
+      gpts[gm].L = L; gpts[gm].a = a; gpts[gm].b = b; gpts[gm].w = h->gray[v];
+      gm++;
+    }
+    if (gm > 0u) {
+      uint32_t polish = (flags & FP_FLAG_WU_ONLY) ? 0u : 3u;
+      return fp_pca_cluster_points(gpts, gm, max_colors, polish, 1, use_din99d, out_colors, out_count, out_info);
+    }
+  }
+
+  uint32_t m = 0u;
+  for (uint32_t i = 0; i < 4096u; ++i) {
+    if (h->bins[i].w != 0u) m++;
+  }
+
+  if (h->exact_overflow && m < max_colors && m > 1u) {
+    return FP_ERR_NEED_FALLBACK;
+  }
+
+  FpPcaPt* pts = (FpPcaPt*)malloc((size_t)m * sizeof(FpPcaPt));
+  if (!pts) return FP_ERR_ALLOC;
+  uint32_t cur = 0u;
+  for (uint32_t i = 0; i < 4096u; ++i) {
+    uint32_t wt = h->bins[i].w;
+    if (wt == 0u) continue;
+    float inv = 1.0f / (float)wt;
+    float L, a, b;
+    to_chart(use_din99d, (float)h->bins[i].r * inv, (float)h->bins[i].g * inv, (float)h->bins[i].b * inv,
+             &L, &a, &b);
+    pts[cur].L = L; pts[cur].a = a; pts[cur].b = b; pts[cur].w = wt;
+    cur++;
+  }
+
+  uint32_t polish = (flags & FP_FLAG_WU_ONLY) ? 0u : 3u;
+  int32_t st = fp_pca_cluster_points(
+      pts, m, max_colors, polish, (h->chroma_diff == 0u) ? 1 : 0, use_din99d, out_colors, out_count, out_info);
   free(pts);
   return st;
 }

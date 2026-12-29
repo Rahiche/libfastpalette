@@ -20,6 +20,16 @@ int32_t fp_decode_jpeg_syncdc_to_hist(
   return FP_ERR_UNSUPPORTED_FMT;
 }
 
+int32_t fp_decode_jpeg_syncdc_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info) {
+  (void)data; (void)len; (void)flags; (void)l1; (void)info;
+  return FP_ERR_UNSUPPORTED_FMT;
+}
+
 #else
 
 #include <pthread.h>
@@ -473,6 +483,18 @@ typedef struct {
   int             bar_cnt;
   int             bar_gen;
   int             done_cnt;
+  int             want_l1;
+  int             emit_ok;
+  int             emit_use_rgb;
+  int             emit_q0[3];
+  const SdcDec*   emit_dec;
+  SdcMcuMap       emit_mm;
+  int16_t*        dc_out;
+  int             dc_out_alloc;
+  FpL1Bin*        l1_bins[SYNCDC_THREADS];
+  uint32_t        l1_total[SYNCDC_THREADS];
+  uint32_t        l1_chroma[SYNCDC_THREADS];
+  uint32_t        l1_gray[SYNCDC_THREADS][256];
   SdcSlice        sl[SYNCDC_THREADS];
   pthread_t       th[SYNCDC_THREADS];
 } SdcPool;
@@ -575,6 +597,124 @@ done_slice:
   memcpy(w->end_pred, pred, sizeof(pred));
 }
 
+static inline void sdc_l1_add_local(
+    FpL1Bin* bins, uint8_t r, uint8_t g, uint8_t b,
+    uint32_t* total, uint32_t* chroma_diff, uint32_t gray[256]) {
+  uint32_t idx = (((uint32_t)r >> 4) << 8) | (((uint32_t)g >> 4) << 4) | ((uint32_t)b >> 4);
+#if defined(FP_INTERNAL_NEON)
+  uint32x4_t cur = vld1q_u32(&bins[idx].w);
+  uint32x4_t add = {1u, (uint32_t)r, (uint32_t)g, (uint32_t)b};
+  vst1q_u32(&bins[idx].w, vaddq_u32(cur, add));
+#else
+  bins[idx].w += 1u;
+  bins[idx].r += (uint32_t)r;
+  bins[idx].g += (uint32_t)g;
+  bins[idx].b += (uint32_t)b;
+#endif
+  (*total)++;
+  *chroma_diff |= (uint32_t)((r ^ g) | (g ^ b));
+  if (*chroma_diff == 0u) gray[r]++;
+}
+
+static void sdc_emit_l1_chunk(SdcPool* p, int tid) {
+  const SdcDec* dec = p->emit_dec;
+  const SdcMcuMap* mm = &p->emit_mm;
+  FpL1Bin* bins = p->l1_bins[tid];
+  memset(bins, 0, 4096u * sizeof(FpL1Bin));
+  memset(p->l1_gray[tid], 0, 256u * sizeof(uint32_t));
+  uint32_t total = 0u, chroma_diff = 0u;
+  uint32_t* gray = p->l1_gray[tid];
+
+  int my0 = (dec->mcu_h * tid) / SYNCDC_THREADS;
+  int my1 = (dec->mcu_h * (tid + 1)) / SYNCDC_THREADS;
+  int q0 = p->emit_q0[0], q1 = p->emit_q0[1], q2 = p->emit_q0[2];
+  int use_rgb = p->emit_use_rgb;
+  const int16_t* dc_out = p->dc_out;
+
+  /* Specialized ultra-fast 4:2:0 YCbCr path (zero inner divisions, chroma computed once/MCU) */
+  if (!use_rgb && mm->nb == 6 && dec->max_h == 2 && dec->max_v == 2 &&
+      dec->comps[0].h_samp == 2 && dec->comps[0].v_samp == 2 &&
+      dec->comps[1].h_samp == 1 && dec->comps[1].v_samp == 1 &&
+      dec->comps[2].h_samp == 1 && dec->comps[2].v_samp == 1) {
+    int bi = my0 * dec->mcu_w * 6;
+    for (int my = my0; my < my1; ++my) {
+      int base_py = my * 16;
+      int row1_ok = ((uint32_t)(base_py + 8) < dec->height);
+      for (int mx = 0; mx < dec->mcu_w; ++mx) {
+        int base_px = mx * 16;
+        int y0 = ((dc_out[bi + 0] * q0 + 4) >> 3) + 128;
+        int y1 = ((dc_out[bi + 1] * q0 + 4) >> 3) + 128;
+        int y2 = ((dc_out[bi + 2] * q0 + 4) >> 3) + 128;
+        int y3 = ((dc_out[bi + 3] * q0 + 4) >> 3) + 128;
+        int cb = sdc_clamp_u8(((dc_out[bi + 4] * q1 + 4) >> 3) + 128) - 128;
+        int cr = sdc_clamp_u8(((dc_out[bi + 5] * q2 + 4) >> 3) + 128) - 128;
+        bi += 6;
+
+        int dr = (91881 * cr + 32768) >> 16;
+        int dg = (22554 * cb + 46802 * cr + 32768) >> 16;
+        int db = (116130 * cb + 32768) >> 16;
+
+        int col1_ok = ((uint32_t)(base_px + 8) < dec->width);
+        int yv0 = sdc_clamp_u8(y0);
+        sdc_l1_add_local(bins, sdc_clamp_u8(yv0 + dr), sdc_clamp_u8(yv0 - dg), sdc_clamp_u8(yv0 + db),
+                         &total, &chroma_diff, gray);
+        if (col1_ok) {
+          int yv1 = sdc_clamp_u8(y1);
+          sdc_l1_add_local(bins, sdc_clamp_u8(yv1 + dr), sdc_clamp_u8(yv1 - dg), sdc_clamp_u8(yv1 + db),
+                           &total, &chroma_diff, gray);
+        }
+        if (row1_ok) {
+          int yv2 = sdc_clamp_u8(y2);
+          sdc_l1_add_local(bins, sdc_clamp_u8(yv2 + dr), sdc_clamp_u8(yv2 - dg), sdc_clamp_u8(yv2 + db),
+                           &total, &chroma_diff, gray);
+          if (col1_ok) {
+            int yv3 = sdc_clamp_u8(y3);
+            sdc_l1_add_local(bins, sdc_clamp_u8(yv3 + dr), sdc_clamp_u8(yv3 - dg), sdc_clamp_u8(yv3 + db),
+                             &total, &chroma_diff, gray);
+          }
+        }
+      }
+    }
+  } else {
+    int bi = my0 * dec->mcu_w * mm->nb;
+    for (int my = my0; my < my1; ++my) {
+      int base_py = my * dec->max_v * 8;
+      for (int mx = 0; mx < dec->mcu_w; ++mx) {
+        int base_px = mx * dec->max_h * 8;
+        uint8_t cv[3][16];
+        int cc[3] = {0, 0, 0};
+        for (int j = 0; j < mm->nb; ++j) {
+          int c = mm->comp_idx[j];
+          cv[c][cc[c]++] = sdc_clamp_u8(((dc_out[bi++] * p->emit_q0[c] + 4) >> 3) + 128);
+        }
+        for (int vy = 0; vy < dec->max_v; ++vy) {
+          if ((uint32_t)(base_py + vy * 8) >= dec->height) continue;
+          for (int hx = 0; hx < dec->max_h; ++hx) {
+            if ((uint32_t)(base_px + hx * 8) >= dec->width) continue;
+            int yv = cv[0][vy * dec->max_h + hx];
+            int u  = cv[1][(vy * dec->comps[1].v_samp / dec->max_v) * dec->comps[1].h_samp +
+                           (hx * dec->comps[1].h_samp / dec->max_h)];
+            int v  = cv[2][(vy * dec->comps[2].v_samp / dec->max_v) * dec->comps[2].h_samp +
+                           (hx * dec->comps[2].h_samp / dec->max_h)];
+            uint8_t r8, g8, b8;
+            if (use_rgb) {
+              r8 = (uint8_t)yv; g8 = (uint8_t)u; b8 = (uint8_t)v;
+            } else {
+              int cb = u - 128, cr = v - 128;
+              r8 = sdc_clamp_u8(yv + ((91881 * cr + 32768) >> 16));
+              g8 = sdc_clamp_u8(yv - ((22554 * cb + 46802 * cr + 32768) >> 16));
+              b8 = sdc_clamp_u8(yv + ((116130 * cb + 32768) >> 16));
+            }
+            sdc_l1_add_local(bins, r8, g8, b8, &total, &chroma_diff, gray);
+          }
+        }
+      }
+    }
+  }
+  p->l1_total[tid] = total;
+  p->l1_chroma[tid] = chroma_diff;
+}
+
 typedef struct { SdcPool* p; int tid; } SdcWorkerArg;
 
 static void* sdc_worker_loop(void* arg) {
@@ -594,18 +734,29 @@ static void* sdc_worker_loop(void* arg) {
     if (q) return NULL;
     sdc_run_slice(p, tid);
     __atomic_add_fetch(&p->done_cnt, 1, __ATOMIC_ACQ_REL);
+    if (p->want_l1) {
+      sdc_pool_barrier(p);
+      if (p->emit_ok) {
+        sdc_emit_l1_chunk(p, tid);
+      }
+      __atomic_add_fetch(&p->done_cnt, 1, __ATOMIC_ACQ_REL);
+    }
   }
 }
 
-static int sdc_pool_ensure(SdcPool* p, int cap) {
+static int sdc_pool_ensure(SdcPool* p, int cap, int total_blks) {
   if (!p->initialized) {
     p->quit = 0;
     p->job_gen = 0;
     p->bar_cnt = 0;
     p->bar_gen = 0;
     p->done_cnt = 0;
+    p->dc_out = NULL;
+    p->dc_out_alloc = 0;
     for (int k = 0; k < SYNCDC_THREADS; ++k) {
       memset(&p->sl[k], 0, sizeof(SdcSlice));
+      p->l1_bins[k] = (FpL1Bin*)malloc(4096u * sizeof(FpL1Bin));
+      if (!p->l1_bins[k]) return 0;
     }
     for (int k = 1; k < SYNCDC_THREADS; ++k) {
       SdcWorkerArg* wa = (SdcWorkerArg*)malloc(sizeof(SdcWorkerArg));
@@ -618,6 +769,12 @@ static int sdc_pool_ensure(SdcPool* p, int cap) {
       }
     }
     p->initialized = 1;
+  }
+  if (p->dc_out_alloc < total_blks) {
+    int16_t* nb = (int16_t*)realloc(p->dc_out, (size_t)total_blks * sizeof(int16_t));
+    if (!nb) return 0;
+    p->dc_out = nb;
+    p->dc_out_alloc = total_blks;
   }
   for (int k = 0; k < SYNCDC_THREADS; ++k) {
     if (p->sl[k].dc_alloc < cap) {
@@ -644,7 +801,12 @@ FP_EXPORT void fp_jpeg_pool_shutdown(void) {
       free(g_sdc_pool.sl[k].dc);
       g_sdc_pool.sl[k].dc = NULL;
       g_sdc_pool.sl[k].dc_alloc = 0;
+      free(g_sdc_pool.l1_bins[k]);
+      g_sdc_pool.l1_bins[k] = NULL;
     }
+    free(g_sdc_pool.dc_out);
+    g_sdc_pool.dc_out = NULL;
+    g_sdc_pool.dc_out_alloc = 0;
     g_sdc_pool.initialized = 0;
   }
   pthread_mutex_unlock(&g_sdc_pool.api_mu);
@@ -754,13 +916,12 @@ static const uint8_t* sdc_parse_header(
   return NULL;
 }
 
-int32_t fp_decode_jpeg_syncdc_to_hist(
+static int32_t sdc_decode_common(
     const uint8_t* data,
     size_t len,
-    uint32_t flags,
     FpHist* hist,
+    FpL1Hist* l1,
     FpImageInfo* info) {
-  (void)flags;
   SdcDec* dec = (SdcDec*)malloc(sizeof(SdcDec));
   if (!dec) return FP_ERR_ALLOC;
 
@@ -788,9 +949,6 @@ int32_t fp_decode_jpeg_syncdc_to_hist(
   int total_blks = (int)total_blks_u64;
   int cap = total_blks + 4096;
 
-  int16_t* dc_out = (int16_t*)malloc((size_t)total_blks * sizeof(int16_t));
-  if (!dc_out) { free(dec); return FP_ERR_ALLOC; }
-
   size_t slen = (size_t)(se - ss);
   const uint8_t* bounds[SYNCDC_THREADS + 1];
   bounds[0] = ss;
@@ -799,13 +957,22 @@ int32_t fp_decode_jpeg_syncdc_to_hist(
     bounds[k] = sdc_safe_cut(ss + (slen * (size_t)k) / (size_t)SYNCDC_THREADS, se);
   }
 
+  int want_l1 = (l1 != NULL) ? 1 : 0;
+
   pthread_mutex_lock(&g_sdc_pool.api_mu);
-  if (!sdc_pool_ensure(&g_sdc_pool, cap)) {
+  if (!sdc_pool_ensure(&g_sdc_pool, cap, total_blks)) {
     pthread_mutex_unlock(&g_sdc_pool.api_mu);
-    free(dc_out);
     free(dec);
     return FP_ERR_ALLOC;
   }
+
+  int16_t* dc_out = g_sdc_pool.dc_out;
+  g_sdc_pool.want_l1 = want_l1;
+  g_sdc_pool.emit_ok = 0;
+  g_sdc_pool.emit_use_rgb = (is_rgb_ids || dec->adobe_transform == 0);
+  g_sdc_pool.emit_dec = dec;
+  g_sdc_pool.emit_mm = mm;
+  for (int c = 0; c < 3; ++c) g_sdc_pool.emit_q0[c] = (int)dec->qtables[dec->comps[c].q_id][0];
 
   for (int k = 0; k < SYNCDC_THREADS; ++k) {
     SdcSlice* s = &g_sdc_pool.sl[k];
@@ -885,15 +1052,75 @@ int32_t fp_decode_jpeg_syncdc_to_hist(
 next_slice:;
     }
   }
-  pthread_mutex_unlock(&g_sdc_pool.api_mu);
 
+  if (want_l1) {
+    int ok = (oidx >= total_blks) ? 1 : 0;
+    g_sdc_pool.emit_ok = ok;
+    __atomic_store_n(&g_sdc_pool.done_cnt, 0, __ATOMIC_RELEASE);
+    sdc_pool_barrier(&g_sdc_pool);
+    if (ok) {
+      sdc_emit_l1_chunk(&g_sdc_pool, 0);
+    }
+    while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
+      sdc_cpu_pause();
+    }
+    if (!ok) {
+      pthread_mutex_unlock(&g_sdc_pool.api_mu);
+      free(dec);
+      return FP_ERR_CORRUPT_DATA;
+    }
+
+    /* NEON-accelerated merge of 4 x 64 KiB thread-local L1 histograms (~8 us) */
+    const FpL1Bin* b0 = g_sdc_pool.l1_bins[0];
+    const FpL1Bin* b1 = g_sdc_pool.l1_bins[1];
+    const FpL1Bin* b2 = g_sdc_pool.l1_bins[2];
+    const FpL1Bin* b3 = g_sdc_pool.l1_bins[3];
+    FpL1Bin* dst = l1->bins;
+    for (uint32_t i = 0; i < 4096u; ++i) {
+#if defined(FP_INTERNAL_NEON)
+      uint32x4_t s01 = vaddq_u32(vld1q_u32(&b0[i].w), vld1q_u32(&b1[i].w));
+      uint32x4_t s23 = vaddq_u32(vld1q_u32(&b2[i].w), vld1q_u32(&b3[i].w));
+      vst1q_u32(&dst[i].w, vaddq_u32(s01, s23));
+#else
+      dst[i].w = b0[i].w + b1[i].w + b2[i].w + b3[i].w;
+      dst[i].r = b0[i].r + b1[i].r + b2[i].r + b3[i].r;
+      dst[i].g = b0[i].g + b1[i].g + b2[i].g + b3[i].g;
+      dst[i].b = b0[i].b + b1[i].b + b2[i].b + b3[i].b;
+#endif
+    }
+    uint32_t tot = 0u, cd = 0u;
+    for (int k = 0; k < SYNCDC_THREADS; ++k) {
+      tot += g_sdc_pool.l1_total[k];
+      cd |= g_sdc_pool.l1_chroma[k];
+    }
+    l1->total_pixels = tot;
+    l1->chroma_diff = cd;
+    l1->exact_overflow = 1;
+    if (cd == 0u) {
+      for (uint32_t v = 0; v < 256u; ++v) {
+        l1->gray[v] = g_sdc_pool.l1_gray[0][v] + g_sdc_pool.l1_gray[1][v] +
+                      g_sdc_pool.l1_gray[2][v] + g_sdc_pool.l1_gray[3][v];
+      }
+    }
+    pthread_mutex_unlock(&g_sdc_pool.api_mu);
+
+    if (info) {
+      info->width = dec->width;
+      info->height = dec->height;
+      info->sampled_pixels = l1->total_pixels;
+      info->format = FP_FMT_JPEG_SYNCDC;
+    }
+    free(dec);
+    return FP_OK;
+  }
+
+  /* Legacy 5-bit FpHist path */
   if (oidx < total_blks) {
-    free(dc_out);
+    pthread_mutex_unlock(&g_sdc_pool.api_mu);
     free(dec);
     return FP_ERR_CORRUPT_DATA;
   }
 
-  /* Emit exact DC samples into FpHist */
   int q0[3];
   for (int c = 0; c < 3; ++c) q0[c] = (int)dec->qtables[dec->comps[c].q_id][0];
   int bi = 0;
@@ -931,6 +1158,7 @@ next_slice:;
       }
     }
   }
+  pthread_mutex_unlock(&g_sdc_pool.api_mu);
 
   if (info) {
     info->width = dec->width;
@@ -939,9 +1167,28 @@ next_slice:;
     info->format = FP_FMT_JPEG_SYNCDC;
   }
 
-  free(dc_out);
   free(dec);
   return FP_OK;
+}
+
+int32_t fp_decode_jpeg_syncdc_to_hist(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpHist* hist,
+    FpImageInfo* info) {
+  (void)flags;
+  return sdc_decode_common(data, len, hist, NULL, info);
+}
+
+int32_t fp_decode_jpeg_syncdc_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info) {
+  (void)flags;
+  return sdc_decode_common(data, len, NULL, l1, info);
 }
 
 #endif

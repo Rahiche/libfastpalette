@@ -15,7 +15,7 @@
 #define INF_WIN_SIZE   32768u
 #define INF_OUT_CAP    65536u /* 32 KB history + 32 KB linear output chunk */
 #define INF_FLUSH_MARK (INF_OUT_CAP - 512u)
-#define INF_FAST_BITS  10
+#define INF_FAST_BITS  11
 #define INF_FAST_SIZE  (1 << INF_FAST_BITS)
 #define INF_FAST_MASK  (INF_FAST_SIZE - 1)
 
@@ -276,9 +276,10 @@ typedef struct {
   uint8_t* cur_row;
   size_t   row_cap;
 
-  FpHist*  hist;
-  int      done;
-  int      error;
+  FpHist*   hist;
+  FpL1Hist* l1;
+  int       done;
+  int       error;
 } PngRowSink;
 
 static const uint8_t kAdam7X0[7] = {0, 4, 0, 2, 0, 1, 0};
@@ -333,24 +334,68 @@ static inline uint8_t paeth_predictor(int a, int b, int c) {
   return (uint8_t)c;
 }
 
+#if defined(FP_PNG_NEON)
+static inline uint8x8_t neon_paeth_u8(uint8x8_t a, uint8x8_t b, uint8x8_t c) {
+  int16x8_t a16 = vreinterpretq_s16_u16(vmovl_u8(a));
+  int16x8_t b16 = vreinterpretq_s16_u16(vmovl_u8(b));
+  int16x8_t c16 = vreinterpretq_s16_u16(vmovl_u8(c));
+  int16x8_t pa = vabdq_s16(b16, c16);               /* |p - a| = |b - c| */
+  int16x8_t pb = vabdq_s16(a16, c16);               /* |p - b| = |a - c| */
+  int16x8_t pc = vabsq_s16(vsubq_s16(vaddq_s16(a16, b16), vaddq_s16(c16, c16))); /* |a + b - 2c| */
+  uint16x8_t use_a = vandq_u16(vcleq_s16(pa, pb), vcleq_s16(pa, pc));
+  uint16x8_t use_b = vcleq_s16(pb, pc);
+  int16x8_t bc = vbslq_s16(use_b, b16, c16);
+  int16x8_t res = vbslq_s16(use_a, a16, bc);
+  return vqmovun_s16(res);
+}
+#endif
+
 static void png_unfilter_row(uint8_t filter, uint8_t* cur, const uint8_t* prev, size_t n, uint32_t bpp) {
   switch (filter) {
     case 0: /* None */
       break;
     case 1: /* Sub */
       if (bpp == 4u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        for (size_t i = 0; i + 4 <= n; i += 4) {
+          uint32_t v;
+          memcpy(&v, cur + i, 4);
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(v)), a);
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          memcpy(cur + i, &out, 4);
+        }
+#else
         for (size_t i = 4; i < n; i += 4) {
           cur[i]     = (uint8_t)(cur[i]     + cur[i - 4]);
           cur[i + 1] = (uint8_t)(cur[i + 1] + cur[i - 3]);
           cur[i + 2] = (uint8_t)(cur[i + 2] + cur[i - 2]);
           cur[i + 3] = (uint8_t)(cur[i + 3] + cur[i - 1]);
         }
+#endif
       } else if (bpp == 3u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        size_t i = 0;
+        for (; i + 4 <= n; i += 3) {
+          uint32_t v;
+          memcpy(&v, cur + i, 4);
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(v)), a);
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          cur[i]     = (uint8_t)(out & 0xFFu);
+          cur[i + 1] = (uint8_t)((out >> 8) & 0xFFu);
+          cur[i + 2] = (uint8_t)((out >> 16) & 0xFFu);
+        }
+        for (; i < n; ++i) {
+          if (i >= 3) cur[i] = (uint8_t)(cur[i] + cur[i - 3]);
+        }
+#else
         for (size_t i = 3; i < n; i += 3) {
           cur[i]     = (uint8_t)(cur[i]     + cur[i - 3]);
           cur[i + 1] = (uint8_t)(cur[i + 1] + cur[i - 2]);
           cur[i + 2] = (uint8_t)(cur[i + 2] + cur[i - 1]);
         }
+#endif
       } else {
         for (size_t i = bpp; i < n; ++i) {
           cur[i] = (uint8_t)(cur[i] + cur[i - bpp]);
@@ -376,40 +421,116 @@ static void png_unfilter_row(uint8_t filter, uint8_t* cur, const uint8_t* prev, 
       break;
     }
     case 3: /* Average */
-      for (size_t i = 0; i < bpp && i < n; ++i) {
-        cur[i] = (uint8_t)(cur[i] + (prev[i] >> 1));
-      }
       if (bpp == 4u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        for (size_t i = 0; i + 4 <= n; i += 4) {
+          uint32_t vc, vp;
+          memcpy(&vc, cur + i, 4);
+          memcpy(&vp, prev + i, 4);
+          uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(vp));
+          uint8x8_t avg = vhadd_u8(a, b);
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(vc)), avg);
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          memcpy(cur + i, &out, 4);
+        }
+#else
+        for (size_t i = 0; i < 4 && i < n; ++i) cur[i] = (uint8_t)(cur[i] + (prev[i] >> 1));
         for (size_t i = 4; i < n; i += 4) {
           cur[i]     = (uint8_t)(cur[i]     + (((int)cur[i - 4] + (int)prev[i])     >> 1));
           cur[i + 1] = (uint8_t)(cur[i + 1] + (((int)cur[i - 3] + (int)prev[i + 1]) >> 1));
           cur[i + 2] = (uint8_t)(cur[i + 2] + (((int)cur[i - 2] + (int)prev[i + 2]) >> 1));
           cur[i + 3] = (uint8_t)(cur[i + 3] + (((int)cur[i - 1] + (int)prev[i + 3]) >> 1));
         }
+#endif
+      } else if (bpp == 3u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        size_t i = 0;
+        for (; i + 4 <= n; i += 3) {
+          uint32_t vc, vp;
+          memcpy(&vc, cur + i, 4);
+          memcpy(&vp, prev + i, 4);
+          uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(vp));
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(vc)), vhadd_u8(a, b));
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          cur[i]     = (uint8_t)(out & 0xFFu);
+          cur[i + 1] = (uint8_t)((out >> 8) & 0xFFu);
+          cur[i + 2] = (uint8_t)((out >> 16) & 0xFFu);
+        }
+        for (; i < n; ++i) {
+          int left = (i >= 3) ? (int)cur[i - 3] : 0;
+          cur[i] = (uint8_t)(cur[i] + ((left + (int)prev[i]) >> 1));
+        }
+#else
+        for (size_t i = 0; i < 3 && i < n; ++i) cur[i] = (uint8_t)(cur[i] + (prev[i] >> 1));
+        for (size_t i = 3; i < n; ++i) cur[i] = (uint8_t)(cur[i] + (((int)cur[i - 3] + (int)prev[i]) >> 1));
+#endif
       } else {
+        for (size_t i = 0; i < bpp && i < n; ++i) cur[i] = (uint8_t)(cur[i] + (prev[i] >> 1));
         for (size_t i = bpp; i < n; ++i) {
           cur[i] = (uint8_t)(cur[i] + (((int)cur[i - bpp] + (int)prev[i]) >> 1));
         }
       }
       break;
     case 4: /* Paeth */
-      for (size_t i = 0; i < bpp && i < n; ++i) {
-        cur[i] = (uint8_t)(cur[i] + prev[i]);
-      }
       if (bpp == 4u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        uint8x8_t c = vdup_n_u8(0);
+        for (size_t i = 0; i + 4 <= n; i += 4) {
+          uint32_t vc, vp;
+          memcpy(&vc, cur + i, 4);
+          memcpy(&vp, prev + i, 4);
+          uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(vp));
+          uint8x8_t pred = neon_paeth_u8(a, b, c);
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(vc)), pred);
+          c = b;
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          memcpy(cur + i, &out, 4);
+        }
+#else
+        for (size_t i = 0; i < 4 && i < n; ++i) cur[i] = (uint8_t)(cur[i] + prev[i]);
         for (size_t i = 4; i < n; i += 4) {
           cur[i]     = (uint8_t)(cur[i]     + paeth_predictor(cur[i - 4], prev[i],     prev[i - 4]));
           cur[i + 1] = (uint8_t)(cur[i + 1] + paeth_predictor(cur[i - 3], prev[i + 1], prev[i - 3]));
           cur[i + 2] = (uint8_t)(cur[i + 2] + paeth_predictor(cur[i - 2], prev[i + 2], prev[i - 2]));
           cur[i + 3] = (uint8_t)(cur[i + 3] + paeth_predictor(cur[i - 1], prev[i + 3], prev[i - 1]));
         }
+#endif
       } else if (bpp == 3u) {
+#if defined(FP_PNG_NEON)
+        uint8x8_t a = vdup_n_u8(0);
+        uint8x8_t c = vdup_n_u8(0);
+        size_t i = 0;
+        for (; i + 4 <= n; i += 3) {
+          uint32_t vc, vp;
+          memcpy(&vc, cur + i, 4);
+          memcpy(&vp, prev + i, 4);
+          uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(vp));
+          uint8x8_t pred = neon_paeth_u8(a, b, c);
+          a = vadd_u8(vreinterpret_u8_u32(vdup_n_u32(vc)), pred);
+          c = b;
+          uint32_t out = vget_lane_u32(vreinterpret_u32_u8(a), 0);
+          cur[i]     = (uint8_t)(out & 0xFFu);
+          cur[i + 1] = (uint8_t)((out >> 8) & 0xFFu);
+          cur[i + 2] = (uint8_t)((out >> 16) & 0xFFu);
+        }
+        for (; i < n; ++i) {
+          int left = (i >= 3) ? cur[i - 3] : 0;
+          int ul = (i >= 3) ? prev[i - 3] : 0;
+          cur[i] = (uint8_t)(cur[i] + paeth_predictor(left, prev[i], ul));
+        }
+#else
+        for (size_t i = 0; i < 3 && i < n; ++i) cur[i] = (uint8_t)(cur[i] + prev[i]);
         for (size_t i = 3; i < n; i += 3) {
           cur[i]     = (uint8_t)(cur[i]     + paeth_predictor(cur[i - 3], prev[i],     prev[i - 3]));
           cur[i + 1] = (uint8_t)(cur[i + 1] + paeth_predictor(cur[i - 2], prev[i + 1], prev[i - 2]));
           cur[i + 2] = (uint8_t)(cur[i + 2] + paeth_predictor(cur[i - 1], prev[i + 2], prev[i - 1]));
         }
+#endif
       } else {
+        for (size_t i = 0; i < bpp && i < n; ++i) cur[i] = (uint8_t)(cur[i] + prev[i]);
         for (size_t i = bpp; i < n; ++i) {
           cur[i] = (uint8_t)(cur[i] + paeth_predictor(cur[i - bpp], prev[i], prev[i - bpp]));
         }
@@ -420,6 +541,11 @@ static void png_unfilter_row(uint8_t filter, uint8_t* cur, const uint8_t* prev, 
   }
 }
 
+static inline void png_emit_rgb(PngRowSink* p, uint8_t r, uint8_t g, uint8_t b) {
+  if (p->l1) fp_l1_add_rgb(p->l1, r, g, b);
+  else fp_hist_add_rgb(p->hist, r, g, b);
+}
+
 static void png_accumulate_row(PngRowSink* p) {
   uint32_t stride = p->sample_stride;
   if (stride > 1u && (p->pass_y % stride) != 0u) return;
@@ -427,12 +553,24 @@ static void png_accumulate_row(PngRowSink* p) {
   const uint8_t* row = p->cur_row;
   uint32_t w = p->pass_w;
   int ignore_alpha = (p->flags & FP_FLAG_IGNORE_TRANSPARENT) ? 1 : 0;
+  FpL1Hist* l1 = p->l1;
   FpHist* h = p->hist;
 
   if (p->color_type == 6 && p->bit_depth == 8) {
     size_t step_b = (size_t)stride * 4u;
     size_t end_b = (size_t)w * 4u;
-    if (ignore_alpha) {
+    if (l1) {
+      if (ignore_alpha) {
+        for (size_t off = 0; off < end_b; off += step_b) {
+          if (row[off + 3] < 128u) continue;
+          fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
+        }
+      } else {
+        for (size_t off = 0; off < end_b; off += step_b) {
+          fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
+        }
+      }
+    } else if (ignore_alpha) {
       for (size_t off = 0; off < end_b; off += step_b) {
         if (row[off + 3] < 128u) continue;
         fp_hist_add_rgb(h, row[off], row[off + 1], row[off + 2]);
@@ -445,7 +583,19 @@ static void png_accumulate_row(PngRowSink* p) {
   } else if (p->color_type == 2 && p->bit_depth == 8) {
     size_t step_b = (size_t)stride * 3u;
     size_t end_b = (size_t)w * 3u;
-    if (ignore_alpha && p->has_trns) {
+    if (l1) {
+      if (ignore_alpha && p->has_trns) {
+        uint8_t tr = (uint8_t)p->trns_r, tg = (uint8_t)p->trns_g, tb = (uint8_t)p->trns_b;
+        for (size_t off = 0; off < end_b; off += step_b) {
+          if (row[off] == tr && row[off + 1] == tg && row[off + 2] == tb) continue;
+          fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
+        }
+      } else {
+        for (size_t off = 0; off < end_b; off += step_b) {
+          fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
+        }
+      }
+    } else if (ignore_alpha && p->has_trns) {
       uint8_t tr = (uint8_t)p->trns_r, tg = (uint8_t)p->trns_g, tb = (uint8_t)p->trns_b;
       for (size_t off = 0; off < end_b; off += step_b) {
         if (row[off] == tr && row[off + 1] == tg && row[off + 2] == tb) continue;
@@ -482,14 +632,14 @@ static void png_accumulate_row(PngRowSink* p) {
       for (uint32_t x = 0; x < w; x += stride) {
         uint8_t v = row[x];
         if (ignore_alpha && p->has_trns && v == (uint8_t)p->trns_r) continue;
-        fp_hist_add_rgb(h, v, v, v);
+        png_emit_rgb(p, v, v, v);
       }
     } else if (p->bit_depth == 16) {
       for (uint32_t x = 0; x < w; x += stride) {
         uint16_t v16 = (uint16_t)((row[x * 2] << 8) | row[x * 2 + 1]);
         if (ignore_alpha && p->has_trns && v16 == p->trns_r) continue;
         uint8_t v = (uint8_t)(v16 >> 8);
-        fp_hist_add_rgb(h, v, v, v);
+        png_emit_rgb(p, v, v, v);
       }
     } else {
       int mask = (1 << p->bit_depth) - 1;
@@ -501,7 +651,7 @@ static void png_accumulate_row(PngRowSink* p) {
         uint8_t raw = (uint8_t)((b >> shift) & mask);
         if (ignore_alpha && p->has_trns && raw == p->trns_r) continue;
         uint8_t v = (uint8_t)(raw * scale);
-        fp_hist_add_rgb(h, v, v, v);
+        png_emit_rgb(p, v, v, v);
       }
     }
   } else if (p->color_type == 4) {
@@ -510,14 +660,14 @@ static void png_accumulate_row(PngRowSink* p) {
         uint8_t v = row[x * 2];
         uint8_t a = row[x * 2 + 1];
         if (ignore_alpha && a < 128u) continue;
-        fp_hist_add_rgb(h, v, v, v);
+        png_emit_rgb(p, v, v, v);
       }
     } else if (p->bit_depth == 16) {
       for (uint32_t x = 0; x < w; x += stride) {
         uint8_t v = row[x * 4];
         uint8_t a = row[x * 4 + 2];
         if (ignore_alpha && a < 128u) continue;
-        fp_hist_add_rgb(h, v, v, v);
+        png_emit_rgb(p, v, v, v);
       }
     }
   } else if (p->color_type == 2 && p->bit_depth == 16) {
@@ -529,13 +679,13 @@ static void png_accumulate_row(PngRowSink* p) {
         uint16_t b16 = (uint16_t)((px[4] << 8) | px[5]);
         if (r16 == p->trns_r && g16 == p->trns_g && b16 == p->trns_b) continue;
       }
-      fp_hist_add_rgb(h, px[0], px[2], px[4]);
+      png_emit_rgb(p, px[0], px[2], px[4]);
     }
   } else if (p->color_type == 6 && p->bit_depth == 16) {
     for (uint32_t x = 0; x < w; x += stride) {
       const uint8_t* px = row + (size_t)x * 8u;
       if (ignore_alpha && px[6] < 128u) continue;
-      fp_hist_add_rgb(h, px[0], px[2], px[4]);
+      png_emit_rgb(p, px[0], px[2], px[4]);
     }
   }
 }
@@ -790,11 +940,12 @@ static int inf_run(InfStream* s, PngRowSink* sink) {
   return sink->error ? FP_ERR_CORRUPT_DATA : FP_OK;
 }
 
-int32_t fp_decode_png_to_hist(
+static int32_t fp_decode_png_common(
     const uint8_t* data,
     size_t len,
     uint32_t flags,
     FpHist* hist,
+    FpL1Hist* l1,
     FpImageInfo* info) {
   static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
   if (!data || len < 33 || memcmp(data, kPngSig, 8) != 0) {
@@ -812,6 +963,7 @@ int32_t fp_decode_png_to_hist(
   memset(sink->trns_alpha, 255, sizeof(sink->trns_alpha));
   sink->flags = flags;
   sink->hist = hist;
+  sink->l1 = l1;
 
   const uint8_t* p = data + 8;
   const uint8_t* end = data + len;
@@ -932,14 +1084,18 @@ int32_t fp_decode_png_to_hist(
       uint32_t cnt = sink->plte_counts[i];
       if (cnt == 0u) continue;
       if (ignore_alpha && sink->trns_alpha[i] < 128u) continue;
-      fp_hist_add_rgb_w(hist, sink->plte[i * 3], sink->plte[i * 3 + 1], sink->plte[i * 3 + 2], cnt);
+      if (l1) {
+        fp_l1_add_rgb_w(l1, sink->plte[i * 3], sink->plte[i * 3 + 1], sink->plte[i * 3 + 2], cnt);
+      } else {
+        fp_hist_add_rgb_w(hist, sink->plte[i * 3], sink->plte[i * 3 + 1], sink->plte[i * 3 + 2], cnt);
+      }
     }
   }
 
   if (info) {
     info->width = sink->width;
     info->height = sink->height;
-    info->sampled_pixels = hist->total_pixels;
+    info->sampled_pixels = l1 ? l1->total_pixels : hist->total_pixels;
     info->format = (sink->color_type == 3) ? FP_FMT_PNG_INDEXED : FP_FMT_PNG;
   }
 
@@ -951,4 +1107,22 @@ cleanup:
   }
   free(inf);
   return status;
+}
+
+int32_t fp_decode_png_to_hist(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpHist* hist,
+    FpImageInfo* info) {
+  return fp_decode_png_common(data, len, flags, hist, NULL, info);
+}
+
+int32_t fp_decode_png_to_l1(
+    const uint8_t* data,
+    size_t len,
+    uint32_t flags,
+    FpL1Hist* l1,
+    FpImageInfo* info) {
+  return fp_decode_png_common(data, len, flags, NULL, l1, info);
 }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { extractEncoded, shutdownPool, version } from "./index.mjs";
 
-assert.equal(version(), "0.1.0");
+assert.equal(version(), "0.2.0");
 const jpg = readFileSync(fileURLToPath(new URL("../../tests/fixtures/sample_nonrst.jpg", import.meta.url)));
 
 const seq = extractEncoded(jpg, { maxColors: 16, space: "din99d", parallelJpeg: false });

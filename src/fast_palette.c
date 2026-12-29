@@ -11,7 +11,7 @@
 #endif
 
 FP_EXPORT const char* fp_version(void) {
-  return "0.1.0";
+  return "0.2.0";
 }
 
 static inline uint32_t compute_safe_stride(size_t pixel_count) {
@@ -238,6 +238,55 @@ FP_EXPORT int32_t fp_quantize_encoded(
     return FP_ERR_INVALID_ARGS;
   }
 
+  int is_jpeg = (data[0] == 0xFFu && data[1] == 0xD8u);
+  int is_png  = (len >= 8u && data[0] == 0x89u && data[1] == 'P' && data[2] == 'N' && data[3] == 'G');
+
+  /* Direct-L1 64 KiB fast path: eliminates 842 KiB FpHist allocation, FP64 m2, & 5->4-bit collapse */
+  if (use_l1_pca(flags) && (is_jpeg || is_png) && ((flags & FP_FLAG_SPARSE_AC) == 0u)) {
+    FpL1Hist* l1 = (FpL1Hist*)malloc(sizeof(FpL1Hist));
+    if (!l1) return FP_ERR_ALLOC;
+    fp_l1_init(l1, max_colors);
+
+    FpImageInfo local_info;
+    memset(&local_info, 0, sizeof(local_info));
+    int32_t dec_status;
+
+    if (is_jpeg) {
+      int try_parallel = ((flags & FP_FLAG_PARALLEL_JPEG) != 0u) &&
+                         ((flags & FP_FLAG_FORCE_FULL_DECODE) == 0u) &&
+                         len >= 32768u;
+      if (try_parallel) {
+        dec_status = fp_decode_jpeg_syncdc_to_l1(data, len, flags, l1, &local_info);
+        if (dec_status != FP_OK) {
+          fp_l1_init(l1, max_colors);
+          memset(&local_info, 0, sizeof(local_info));
+          dec_status = fp_decode_jpeg_to_l1(data, len, flags, l1, &local_info);
+        }
+      } else {
+        dec_status = fp_decode_jpeg_to_l1(data, len, flags, l1, &local_info);
+      }
+    } else {
+      dec_status = fp_decode_png_to_l1(data, len, flags, l1, &local_info);
+    }
+
+    if (dec_status != FP_OK) {
+      free(l1);
+      return dec_status;
+    }
+
+    local_info.sampled_pixels = l1->total_pixels;
+    if (out_info) {
+      *out_info = local_info;
+    }
+
+    int32_t status = fp_quantize_l1_hist(l1, max_colors, flags, out_colors, out_count, out_info);
+    free(l1);
+    if (status != FP_ERR_NEED_FALLBACK) {
+      return status;
+    }
+    /* Ultra-rare fallback: >max_colors exact colors inside <max_colors coarse 4-bit bins -> use 5-bit FpHist */
+  }
+
   FpHist* h = (FpHist*)malloc(sizeof(FpHist));
   if (!h) return FP_ERR_ALLOC;
   fp_hist_init(h, max_colors);
@@ -246,7 +295,7 @@ FP_EXPORT int32_t fp_quantize_encoded(
   memset(&local_info, 0, sizeof(local_info));
   int32_t dec_status;
 
-  if (data[0] == 0xFFu && data[1] == 0xD8u) {
+  if (is_jpeg) {
     int try_parallel = ((flags & FP_FLAG_PARALLEL_JPEG) != 0u) &&
                        ((flags & (FP_FLAG_FORCE_FULL_DECODE | FP_FLAG_SPARSE_AC)) == 0u) &&
                        len >= 32768u;
@@ -260,7 +309,7 @@ FP_EXPORT int32_t fp_quantize_encoded(
     } else {
       dec_status = fp_decode_jpeg_to_hist(data, len, flags, h, &local_info);
     }
-  } else if (len >= 8u && data[0] == 0x89u && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') {
+  } else if (is_png) {
     dec_status = fp_decode_png_to_hist(data, len, flags, h, &local_info);
   } else if (len >= 14u && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' &&
              data[3] == '8' && (data[4] == '7' || data[4] == '9') && data[5] == 'a') {
