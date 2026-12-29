@@ -59,7 +59,9 @@ final class HaloCanvasView: NSView {
         ctx.saveGState()
         ctx.setBlendMode(.screen)
 
-        let baseRadius: CGFloat = 152.0 * min(1.35, max(0.55, glowIntensity))
+        let maxMargin = min(r.minX, min(r.minY, min(bounds.width - r.maxX, bounds.height - r.maxY)))
+        let maxSafeRadius = max(40.0, maxMargin - 22.0)
+        let baseRadius: CGFloat = min(maxSafeRadius * 0.90, 165.0 * min(1.30, max(0.55, glowIntensity)))
         let isAmbient = (mode == .ambient)
 
         func drawEmitter(x: CGFloat, y: CGFloat, argb: UInt32, idx: Int, tx: CGFloat, ty: CGFloat) {
@@ -72,21 +74,24 @@ final class HaloCanvasView: NSView {
             let bb = min(1.0, cb * boost)
 
             // Smooth organic breathing & tangential color drift around the perimeter
+            // Strictly bounded so radius + drift < maxMargin (zero window-edge clipping!)
             let wave = isAmbient ? sin(animPhase * 1.15 + CGFloat(idx) * 0.55) : 0.0
-            let drift = isAmbient ? cos(animPhase * 0.78 + CGFloat(idx) * 0.42) * 16.0 : 0.0
-            let breathe = isAmbient ? (1.0 + 0.10 * wave) : 1.0
-            let radius = baseRadius * breathe
+            let drift = isAmbient ? cos(animPhase * 0.78 + CGFloat(idx) * 0.42) * 14.0 : 0.0
+            let breathe = isAmbient ? (1.0 + 0.09 * wave) : 1.0
+            let radius = min(maxSafeRadius, baseRadius * breathe)
             let ex = x + tx * drift
             let ey = y + ty * drift
             let alpha = min(0.76, (0.28 + lum * 0.42) * glowIntensity * (isAmbient ? (0.94 + 0.08 * wave) : 1.0))
 
+            // Smooth cubic-like 5-stop ease-out reaching true 0.0 well inside the transparent apron
             let colors: [CGColor] = [
                 CGColor(colorSpace: cs, components: [br, bg, bb, alpha])!,
                 CGColor(colorSpace: cs, components: [br, bg, bb, alpha * 0.58])!,
-                CGColor(colorSpace: cs, components: [br, bg, bb, alpha * 0.20])!,
+                CGColor(colorSpace: cs, components: [br, bg, bb, alpha * 0.22])!,
+                CGColor(colorSpace: cs, components: [br, bg, bb, alpha * 0.04])!,
                 CGColor(colorSpace: cs, components: [br, bg, bb, 0.0])!,
             ]
-            let locs: [CGFloat] = [0.0, 0.34, 0.68, 1.0]
+            let locs: [CGFloat] = [0.0, 0.28, 0.56, 0.80, 1.0]
             if let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: locs) {
                 ctx.drawRadialGradient(
                     grad,
@@ -219,9 +224,9 @@ final class RootContainerView: NSView {
 }
 
 final class AmbientPlayerController: NSObject, NSApplicationDelegate {
-    let apron: CGFloat = 160
-    let videoW: CGFloat = 860
-    let videoH: CGFloat = 484
+    let apron: CGFloat = 220
+    let videoW: CGFloat = 820
+    let videoH: CGFloat = 462
 
     var window: FloatingAmbientWindow!
     var rootView: RootContainerView!

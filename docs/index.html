@@ -24,6 +24,7 @@
     background: radial-gradient(circle at 50% 0%, #111827 0%, var(--bg) 55%);
     color: var(--text);
     min-height: 100vh;
+    overflow-x: hidden;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
@@ -131,10 +132,10 @@
   }
   #haloCanvas {
     position: absolute;
-    left: -14%;
-    top: -18%;
-    width: 128%;
-    height: 136%;
+    left: -33.72%;
+    top: -51.24%;
+    width: 167.44%;
+    height: 202.48%;
     pointer-events: none;
     z-index: 1;
     transition: all 0.35s ease;
@@ -144,12 +145,12 @@
     z-index: 5;
   }
   .studio-wall.yt-ambient #haloCanvas {
-    left: -22%;
-    top: -28%;
-    width: 144%;
-    height: 156%;
-    filter: blur(48px) saturate(1.3);
-    opacity: 0.76;
+    left: -33.72%;
+    top: -51.24%;
+    width: 167.44%;
+    height: 202.48%;
+    filter: blur(44px) saturate(1.28);
+    opacity: 0.78;
   }
   .tv-bezel {
     position: relative;
@@ -459,7 +460,7 @@
   <section id="tab-halo" class="view active">
     <div class="studio-wall yt-ambient" id="studioWall">
       <div class="halo-stage">
-        <canvas id="haloCanvas" width="1100" height="680"></canvas>
+        <canvas id="haloCanvas" width="1440" height="980"></canvas>
         <div class="tv-bezel">
           <video id="demoVideo" crossorigin="anonymous" autoplay muted loop playsinline controls></video>
           <div id="splitDivider" class="split-divider" style="display:none;"></div>
@@ -982,10 +983,11 @@ function hexToRgb(h) {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 }
 
-// Compute 32 LED emitter coordinates around the TV inside the 1100x680 halo canvas
-// TV sits inside canvas at x:[120..980], y:[90..590] (centered)
+// Compute 32 LED emitter coordinates around the TV inside the 1440x980 halo canvas
+// TV sits inside canvas at x:[290..1150] (width 860), y:[248..732] (height 484)
+// Generous 290px horizontal & 248px vertical margin inside canvas -> ZERO edge clipping!
 const LED_POS = [];
-const TV = { x0: 125, x1: 975, y0: 94, y1: 586 };
+const TV = { x0: 290, x1: 1150, y0: 248, y1: 732 };
 for (let i = 0; i < 10; i++) LED_POS.push({ x: TV.x0 + ((i + 0.5) / 10) * (TV.x1 - TV.x0), y: TV.y0 - 4, side: "top", isRight: i >= 5 });
 for (let i = 0; i < 10; i++) LED_POS.push({ x: TV.x0 + ((i + 0.5) / 10) * (TV.x1 - TV.x0), y: TV.y1 + 4, side: "bot", isRight: i >= 5 });
 for (let i = 0; i < 6; i++)  LED_POS.push({ x: TV.x0 - 4, y: TV.y0 + ((i + 0.5) / 6) * (TV.y1 - TV.y0), side: "left", isRight: false });
@@ -1050,7 +1052,8 @@ function renderHaloFrame() {
     ctx.globalCompositeOperation = "screen";
     const isYT = (compareMode === "ambient");
     const phase = performance.now() * 0.0011;
-    const baseRadius = (isYT ? 228 : 175) * glowMult;
+    const maxSafeRadius = 212;
+    const baseRadius = Math.min(maxSafeRadius * 0.90, (isYT ? 175 : 145) * glowMult);
     for (let i = 0; i < 32; i++) {
       const pos = LED_POS[i];
       const useRgb = (compareMode === "rgb") || (compareMode === "split" && pos.isRight);
@@ -1062,17 +1065,19 @@ function renderHaloFrame() {
       const wg = Math.min(255, Math.round(g * boost));
       const wb = Math.min(255, Math.round(b * boost));
       const wave = isYT ? Math.sin(phase + i * 0.52) : 0;
-      const drift = isYT ? Math.cos(phase * 0.72 + i * 0.41) * 18 : 0;
+      const drift = isYT ? Math.cos(phase * 0.72 + i * 0.41) * 16 : 0;
       const tx = (pos.side === "top") ? 1 : (pos.side === "bot" ? -1 : 0.25);
       const ty = (pos.side === "right") ? 1 : (pos.side === "left" ? -1 : 0.25);
       const ex = pos.x + tx * drift;
       const ey = pos.y + ty * drift;
-      const radius = baseRadius * (isYT ? (1.0 + 0.10 * wave) : 1.0);
+      const radius = Math.min(maxSafeRadius, baseRadius * (isYT ? (1.0 + 0.09 * wave) : 1.0));
       const baseAlpha = isYT ? (0.46 + (lum / 255) * 0.52) : (0.42 + (lum / 255) * 0.55);
       const alpha = lum < 10 ? 0.04 : Math.min(0.95, baseAlpha * glowMult * (isYT ? (0.94 + 0.08 * wave) : 1.0));
       const grad = ctx.createRadialGradient(ex, ey, isYT ? 16 : 4, ex, ey, radius);
       grad.addColorStop(0, `rgba(${wr},${wg},${wb},${alpha.toFixed(3)})`);
-      grad.addColorStop(0.45, `rgba(${wr},${wg},${wb},${(alpha * (isYT ? 0.58 : 0.52)).toFixed(3)})`);
+      grad.addColorStop(0.28, `rgba(${wr},${wg},${wb},${(alpha * 0.58).toFixed(3)})`);
+      grad.addColorStop(0.56, `rgba(${wr},${wg},${wb},${(alpha * 0.22).toFixed(3)})`);
+      grad.addColorStop(0.80, `rgba(${wr},${wg},${wb},${(alpha * 0.04).toFixed(3)})`);
       grad.addColorStop(1, `rgba(${wr},${wg},${wb},0)`);
       ctx.fillStyle = grad;
       ctx.beginPath();
