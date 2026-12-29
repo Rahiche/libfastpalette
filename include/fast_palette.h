@@ -73,7 +73,7 @@ typedef struct {
   uint8_t  iterations;
 } FpImageInfo;
 
-/* Library version string ("0.2.0") */
+/* Library version string ("0.2.1") */
 FP_EXPORT const char* fp_version(void);
 
 /* Extract palette from raw pixel buffers */

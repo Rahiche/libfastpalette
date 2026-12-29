@@ -25,7 +25,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'EOF'
   <key>CFBundleIdentifier</key><string>com.libfastpalette.ambientplayer</string>
   <key>CFBundleExecutable</key><string>FastPaletteAmbient</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.1</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

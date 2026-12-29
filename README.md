@@ -22,6 +22,10 @@ Zero external dependencies. Portable C99 with ready-to-use bindings for **C/C++*
 
 ---
 
+## New in 0.2.1
+
+Parallel JPEG decoding now preserves distinct colors in the same histogram bin. PNG sampling rotates across repeated patterns. The optional `FP_FLAG_REFINE_PROGRESSIVE_DC` and `FP_FLAG_DENSE_PNG` flags provide more control over sampling. [Reproduce the measurements](benchmarks/README.md) or see the [Flutter package](https://pub.dev/packages/fast_palette).
+
 ## What makes it fast?
 
 For large JPEGs the decoder reads block averages and skips most fine detail. Eligible baseline scans can run on four threads. Progressive images can finish after the first DC scan. PNG still requires full decompression.

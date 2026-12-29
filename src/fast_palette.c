@@ -11,7 +11,7 @@
 #endif
 
 FP_EXPORT const char* fp_version(void) {
-  return "0.2.0";
+  return "0.2.1";
 }
 
 static inline uint32_t compute_safe_stride(size_t pixel_count) {

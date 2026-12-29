@@ -4,7 +4,7 @@ import XCTest
 
 final class FastPaletteTests: XCTestCase {
     func testVersionAndRawExact() throws {
-        XCTAssertEqual(FastPalette.version, "0.2.0")
+        XCTAssertEqual(FastPalette.version, "0.2.1")
         var rgba = Data(count: 16 * 16 * 4)
         for i in 0..<256 {
             let base = i * 4
