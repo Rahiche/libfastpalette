@@ -1,0 +1,6 @@
+headers = fast_palette.h
+headerFilter = fast_palette.h
+package = dev.fastpalette.cinterop
+staticLibraries = libfastpalette.a
+libraryPaths = build
+linkerOpts = -lm -lpthread

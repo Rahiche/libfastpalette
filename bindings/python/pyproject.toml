@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fastpalette"
+version = "0.1.0"
+description = "Zero-dependency compressed-domain perceptual color extraction (DIN99d, SyncDC-JPEG, SparseAC-DC, AmbiL1)"
+readme = "../../README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Raouf Rahiche"}]
+keywords = ["color-palette", "jpeg", "din99d", "oklab", "ambilight", "image-processing"]

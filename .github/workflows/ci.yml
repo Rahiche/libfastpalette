@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  c99-and-bindings:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build C99 library & run unit tests
+        run: |
+          make all
+          make test
+
+      - name: Run ASan + UBSan (strict)
+        run: make asan
+
+      - name: Test freestanding build (-DFP_NO_PTHREADS)
+        run: |
+          cc -O2 -std=c99 -Wall -Wextra -DFP_NO_PTHREADS=1 -Iinclude -Isrc \
+            src/fast_palette.c src/fp_quantize.c src/fp_oklab_pca.c src/fp_jpeg.c \
+            src/fp_syncdc.c src/fp_png.c src/fp_extra_formats.c src/fp_ambil1.c \
+            -c && rm -f *.o
+
+      - name: Test Python ctypes binding
+        run: python3 bindings/python/tests/test_fastpalette.py
+
+      - name: Setup Node.js & test N-API addon
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          make node
+          node bindings/node/test.mjs
+
+      - name: Test Swift Package (macOS)
+        if: runner.os == 'macOS'
+        run: swift test
