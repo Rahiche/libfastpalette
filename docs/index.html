@@ -1,1298 +1,483 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>libfastpalette v0.2.0 — Live TV Ambient Halo & 5-Ecosystem Speed Studio</title>
-<style>
-  :root {
-    --bg: #07090e;
-    --panel: #10141f;
-    --panel-2: #151b2b;
-    --border: rgba(255,255,255,0.09);
-    --text: #eef2ff;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent2: #a855f7;
-    --emerald: #34d399;
-    --amber: #fbbf24;
-    --rose: #fb7185;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(circle at 50% 0%, #111827 0%, var(--bg) 55%);
-    color: var(--text);
-    min-height: 100vh;
-    overflow-x: hidden;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-
-  /* Header */
-  header {
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: 20px 24px 12px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    border-bottom: 1px solid var(--border);
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .brand-orb {
-    width: 34px; height: 34px; border-radius: 10px;
-    background: conic-gradient(from 140deg, #38bdf8, #a855f7, #fb7185, #fbbf24, #34d399, #38bdf8);
-    box-shadow: 0 0 22px rgba(56,189,248,0.45);
-  }
-  .brand h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
-  .brand .ver {
-    font-size: 0.72rem; font-weight: 600;
-    padding: 2px 8px; border-radius: 99px;
-    background: rgba(56,189,248,0.16); color: var(--accent);
-    border: 1px solid rgba(56,189,248,0.3);
-  }
-  .header-links { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; }
-  .pill {
-    padding: 5px 11px; border-radius: 99px;
-    background: var(--panel); border: 1px solid var(--border);
-    color: var(--muted); font-size: 0.78rem; font-weight: 500;
-    display: inline-flex; align-items: center; gap: 6px;
-  }
-  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
-
-  /* Tabs */
-  nav.tabs {
-    max-width: 1220px;
-    margin: 18px auto 0;
-    padding: 0 24px;
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .tab-btn {
-    padding: 10px 18px;
-    border-radius: 11px;
-    border: 1px solid var(--border);
-    background: var(--panel);
-    color: var(--muted);
-    font-size: 0.9rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.16s ease;
-  }
-  .tab-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
-  .tab-btn.active {
-    background: linear-gradient(135deg, rgba(56,189,248,0.18), rgba(168,85,247,0.18));
-    color: #fff;
-    border-color: rgba(56,189,248,0.5);
-    box-shadow: 0 4px 20px rgba(56,189,248,0.14);
-  }
-
-  main { max-width: 1220px; margin: 0 auto; padding: 20px 24px 56px; }
-  .view { display: none; }
-  .view.active { display: block; }
-
-  /* ================= TAB 1: TV HALO STUDIO ================= */
-  .studio-wall {
-    position: relative;
-    border-radius: 22px;
-    background: radial-gradient(ellipse at 50% 50%, #0e1017 0%, #040508 78%);
-    border: 1px solid var(--border);
-    padding: 76px 56px 68px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    box-shadow: inset 0 0 90px rgba(0,0,0,0.9);
-    transition: padding 0.25s ease;
-  }
-  .studio-wall.yt-ambient {
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
-    overflow: visible;
-    padding: 46px 36px 42px;
-  }
-  .halo-stage {
-    position: relative;
-    width: min(860px, 100%);
-    aspect-ratio: 16 / 9;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  #haloCanvas {
-    position: absolute;
-    left: -33.72%;
-    top: -51.24%;
-    width: 167.44%;
-    height: 202.48%;
-    pointer-events: none;
-    z-index: 1;
-    transition: all 0.35s ease;
-  }
-  header, nav.tabs, .controls-grid, .metrics-row, .led-compare-box {
-    position: relative;
-    z-index: 5;
-  }
-  .studio-wall.yt-ambient #haloCanvas {
-    left: -33.72%;
-    top: -51.24%;
-    width: 167.44%;
-    height: 202.48%;
-    filter: blur(44px) saturate(1.28);
-    opacity: 0.78;
-  }
-  .tv-bezel {
-    position: relative;
-    z-index: 2;
-    width: 100%;
-    height: 100%;
-    border-radius: 12px;
-    background: #000;
-    padding: 6px;
-    box-shadow:
-      0 0 0 1.5px rgba(255,255,255,0.16),
-      0 22px 60px rgba(0,0,0,0.92);
-    overflow: hidden;
-    transition: all 0.25s ease;
-  }
-  .studio-wall.yt-ambient .tv-bezel {
-    border-radius: 14px;
-    padding: 0;
-    box-shadow:
-      0 0 0 1px rgba(255,255,255,0.08),
-      0 24px 64px rgba(0,0,0,0.75);
-  }
-  .studio-wall.yt-ambient .tv-stand {
-    display: none;
-  }
-  #demoVideo {
-    width: 100%;
-    height: 100%;
-    display: block;
-    border-radius: 7px;
-    object-fit: contain;
-    background: #000;
-  }
-  .studio-wall.yt-ambient #demoVideo {
-    border-radius: 14px;
-  }
-  .split-divider {
-    position: absolute;
-    top: 0; bottom: 0; left: 50%;
-    width: 2px;
-    background: linear-gradient(180deg, rgba(56,189,248,0.95), rgba(255,255,255,0.7), rgba(251,113,133,0.95));
-    z-index: 4;
-    pointer-events: none;
-    box-shadow: 0 0 12px rgba(0,0,0,0.9);
-  }
-  .split-label {
-    position: absolute;
-    top: 14px;
-    z-index: 5;
-    padding: 5px 11px;
-    border-radius: 8px;
-    font-size: 0.76rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    backdrop-filter: blur(8px);
-    pointer-events: none;
-  }
-  .split-label.left {
-    left: 14px;
-    background: rgba(16, 185, 129, 0.24);
-    border: 1px solid rgba(52, 211, 153, 0.6);
-    color: #d1fae5;
-  }
-  .split-label.right {
-    right: 14px;
-    background: rgba(244, 63, 94, 0.24);
-    border: 1px solid rgba(251, 113, 133, 0.55);
-    color: #ffe4e6;
-  }
-  .crop-banner {
-    position: absolute;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 6;
-    padding: 6px 14px;
-    border-radius: 99px;
-    background: rgba(16, 185, 129, 0.88);
-    color: #022c22;
-    font-weight: 800;
-    font-size: 0.78rem;
-    box-shadow: 0 4px 18px rgba(16,185,129,0.5);
-    display: none;
-    white-space: nowrap;
-  }
-  .crop-banner.visible { display: inline-flex; align-items: center; gap: 6px; }
-
-  .tv-stand {
-    width: 190px; height: 10px;
-    margin-top: 8px;
-    border-radius: 0 0 10px 10px;
-    background: linear-gradient(90deg, #1f2937, #475569, #1f2937);
-    opacity: 0.7;
-    z-index: 2;
-  }
-
-  /* Controls Bar */
-  .controls-grid {
-    margin-top: 20px;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-  .control-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 12px 16px;
-  }
-  .btn-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip {
-    padding: 7px 13px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: var(--panel-2);
-    color: var(--muted);
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.14s ease;
-  }
-  .chip:hover { color: #fff; border-color: rgba(255,255,255,0.28); }
-  .chip.active {
-    background: rgba(56,189,248,0.2);
-    color: #fff;
-    border-color: var(--accent);
-  }
-  .chip.cinema-pill {
-    border-color: rgba(251,191,36,0.45);
-    color: #fde68a;
-  }
-  .chip.cinema-pill.active {
-    background: rgba(251,191,36,0.22);
-    border-color: var(--amber);
-    color: #fffbeb;
-  }
-  .slider-wrap { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
-  input[type="range"] { accent-color: var(--accent); cursor: pointer; }
-
-  /* Telemetry Cards */
-  .metrics-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 12px;
-    margin-top: 14px;
-  }
-  .metric-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 14px 16px;
-  }
-  .metric-card .lbl { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
-  .metric-card .val { font-size: 1.4rem; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; }
-  .metric-card .sub { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
-  .val.emerald { color: var(--emerald); }
-  .val.sky { color: var(--accent); }
-  .val.amber { color: var(--amber); }
-
-  /* 32-LED Live Strip */
-  .led-compare-box {
-    margin-top: 14px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 14px 16px;
-  }
-  .led-strip-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 8px;
-  }
-  .led-strip-label { width: 155px; font-size: 0.78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
-  .led-strip {
-    flex: 1;
-    display: grid;
-    grid-template-columns: repeat(32, 1fr);
-    gap: 3px;
-    height: 22px;
-  }
-  .led-cell { border-radius: 4px; border: 1px solid rgba(255,255,255,0.1); transition: background-color 0.06s linear; }
-
-  /* ================= TAB 2: BENCHMARKS ================= */
-  .bench-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 20px 22px;
-    margin-bottom: 18px;
-  }
-  .bench-header {
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
-    margin-bottom: 18px;
-  }
-  .bar-list { display: flex; flex-direction: column; gap: 13px; }
-  .bar-row { display: grid; grid-template-columns: 230px 1fr 115px; align-items: center; gap: 14px; }
-  @media (max-width: 720px) { .bar-row { grid-template-columns: 1fr; gap: 6px; } }
-  .bar-name { font-size: 0.88rem; font-weight: 600; color: var(--text); }
-  .bar-name small { display: block; font-weight: 400; font-size: 0.74rem; color: var(--muted); }
-  .bar-track {
-    height: 28px;
-    background: rgba(255,255,255,0.05);
-    border-radius: 8px;
-    overflow: hidden;
-    position: relative;
-  }
-  .bar-fill {
-    height: 100%;
-    border-radius: 8px;
-    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-    display: flex; align-items: center; padding-left: 10px;
-    font-size: 0.76rem; font-weight: 700; color: #fff; white-space: nowrap;
-  }
-  .bar-fill.fp { background: linear-gradient(90deg, #0ea5e9, #34d399); }
-  .bar-fill.fp1 { background: linear-gradient(90deg, #38bdf8, #818cf8); }
-  .bar-fill.comp { background: linear-gradient(90deg, #475569, #64748b); }
-  .bar-fill.slow { background: linear-gradient(90deg, #9f1239, #e11d48); }
-  .bar-ms { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.9rem; }
-  .speedup-badge {
-    display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 99px;
-    font-size: 0.72rem; font-weight: 700;
-    background: rgba(52,211,153,0.16); color: var(--emerald);
-  }
-  table.scale-tbl {
-    width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums;
-  }
-  table.scale-tbl th, table.scale-tbl td {
-    padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--border);
-  }
-  table.scale-tbl th:first-child, table.scale-tbl td:first-child { text-align: left; }
-  table.scale-tbl th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
-  table.scale-tbl tr.highlight td { color: var(--emerald); font-weight: 700; }
-
-  /* ================= TAB 3: PALETTE LAB ================= */
-  .pal-grid {
-    display: grid;
-    grid-template-columns: 360px 1fr;
-    gap: 20px;
-  }
-  @media (max-width: 860px) { .pal-grid { grid-template-columns: 1fr; } }
-  .preview-box {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
-  }
-  #palImg { width: 100%; border-radius: 10px; display: block; object-fit: cover; max-height: 290px; background: #000; }
-  .preset-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
-  .preset-thumbs img {
-    width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 7px; cursor: pointer;
-    border: 2px solid transparent; opacity: 0.75; transition: all 0.14s ease;
-  }
-  .preset-thumbs img.active, .preset-thumbs img:hover { border-color: var(--accent); opacity: 1; }
-  .upload-drop {
-    margin-top: 12px; padding: 12px; border-radius: 10px;
-    border: 1.5px dashed rgba(56,189,248,0.4); text-align: center;
-    font-size: 0.82rem; color: var(--muted); cursor: pointer;
-    background: rgba(56,189,248,0.05);
-  }
-  .upload-drop:hover { border-color: var(--accent); color: #fff; }
-  .swatch-section {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; margin-bottom: 14px;
-  }
-  .swatch-section h3 { font-size: 0.92rem; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-  .swatch-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-  @media (max-width: 540px) { .swatch-row { grid-template-columns: repeat(4, 1fr); } }
-  .swatch {
-    border-radius: 9px; padding: 26px 6px 7px; text-align: center;
-    font-size: 0.72rem; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    border: 1px solid rgba(255,255,255,0.14);
-    text-shadow: 0 1px 3px rgba(0,0,0,0.85);
-    color: #fff;
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>libfastpalette — Sub-2ms 4K. 120Hz Ambient.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-
-<header>
-  <div class="brand">
-    <div class="brand-orb"></div>
-    <div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <h1>libfastpalette Studio</h1>
-        <span class="ver">v0.2.0</span>
-      </div>
-      <div style="font-size:0.78rem;color:var(--muted);">Zero-Framebuffer C99 Color &amp; 120 Hz Ambient Lighting Engine</div>
-    </div>
+  <!-- Full-viewport reactive ambient mesh aura -->
+  <div class="ambient-backdrop" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
   </div>
-  <div class="header-links">
-    <span class="pill" id="backendPill"><span class="dot"></span> C99 Verified Telemetry + Live Engine</span>
-    <a class="pill" href="https://github.com/Rahiche/libfastpalette" target="_blank" rel="noopener">GitHub Repo &rarr;</a>
-    <a class="pill" href="https://github.com/Rahiche/libfastpalette/blob/main/paper/CONFERENCE_PAPER.md" target="_blank" rel="noopener">Paper &rarr;</a>
-  </div>
-</header>
 
-<nav class="tabs">
-  <button class="tab-btn active" data-tab="halo">1. Live TV Ambient Halo (Video)</button>
-  <button class="tab-btn" data-tab="bench">2. 5-Ecosystem Speed Shootout</button>
-  <button class="tab-btn" data-tab="palette">3. DIN99d vs Oklab vs Wu Lab</button>
-</nav>
+  <!-- Minimal translucent Apple-style nav -->
+  <header class="nav">
+    <a href="#hero" class="brand">
+      <span class="brand-prism" id="brandPrism"></span>
+      <span>libfastpalette</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#hero">Ambient</a>
+      <a href="#race">Race</a>
+      <a href="#xray">Engine</a>
+      <a href="#quality">Fidelity</a>
+      <a href="#ambient">120Hz Halo</a>
+      <a href="#din99d">DIN99d</a>
+      <a href="#devices">Devices</a>
+    </nav>
+    <button class="install-chip" id="navCopy" title="Copy clone & build command">
+      <span>git clone …/libfastpalette</span>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </svg>
+    </button>
+  </header>
 
-<main>
-  <!-- ==================== TAB 1: TV HALO STUDIO ==================== -->
-  <section id="tab-halo" class="view active">
-    <div class="studio-wall yt-ambient" id="studioWall">
-      <div class="halo-stage">
-        <canvas id="haloCanvas" width="1440" height="980"></canvas>
-        <div class="tv-bezel">
-          <video id="demoVideo" crossorigin="anonymous" autoplay muted loop playsinline controls></video>
-          <div id="splitDivider" class="split-divider" style="display:none;"></div>
-          <div id="labelLeft" class="split-label left" style="display:none;">libfastpalette AmbiL1 &middot; Oklab + Auto-Letterbox</div>
-          <div id="labelRight" class="split-label right" style="display:none;">Classic RGB Avg (Hyperion) &middot; Lag + Black Bars</div>
-          <div id="cropBanner" class="crop-banner">&#10003; 2.39:1 CINEMA LETTERBOX DETECTED (0.60 &mu;s) &mdash; Top &amp; Bottom Halo Saved!</div>
-        </div>
-      </div>
-      <div class="tv-stand"></div>
-    </div>
+  <main>
+    <!-- ==================== CHAPTER 1: HERO (LIVE HD VIDEO + ZERO-CLIP AMBIENT HALO) ==================== -->
+    <section class="hero-track" id="hero">
+      <div class="hero-sticky">
+        <div class="hero-inner">
+          <div class="eyebrow">C99 SIMD · SyncDC-JPEG · DIN99d · AmbiL1</div>
+          <h1 class="hero-title">Sub-2ms 4K.</h1>
+          <p class="hero-sub">Zero-framebuffer palette extraction and 120Hz perceptual video halos — verified across 10 real devices.</p>
 
-    <div class="controls-grid">
-      <div class="control-row">
-        <div class="btn-group">
-          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;margin-right:4px;">HALO MODE:</span>
-          <button class="chip active" data-mode="ambient">&#10024; YouTube Ambient Mode</button>
-          <button class="chip" data-mode="split">Split (AmbiL1 vs Classic RGB)</button>
-          <button class="chip" data-mode="ambil1">AmbiL1 + LEDs</button>
-          <button class="chip" data-mode="rgb">Classic RGB Only</button>
-        </div>
-        <div class="btn-group">
-          <button class="chip" id="playPauseBtn">Pause</button>
-          <label class="chip" style="cursor:pointer;border-color:rgba(56,189,248,0.45);color:#bae6fd;">
-            &#128249; Load Your Video
-            <input type="file" id="videoUploadInput" accept="video/mp4,video/webm,video/quicktime,video/*" style="display:none;" />
-          </label>
-          <div class="slider-wrap">
-            <span>Glow</span>
-            <input type="range" id="glowSlider" min="50" max="160" value="120" />
+          <div class="hero-stage" id="heroStage">
+            <canvas class="hero-halo-canvas" id="heroHaloCanvas" width="1440" height="980" aria-hidden="true"></canvas>
+            <div class="hero-frame">
+              <video id="heroVideo" class="hero-video" autoplay loop muted playsinline crossorigin="anonymous"></video>
+              <div class="hero-hud">
+                <div class="hero-swatches" id="heroSwatches"></div>
+                <div class="hero-badge" id="heroBadge">88 µs · 120 Hz</div>
+              </div>
+            </div>
           </div>
-          <label class="slider-wrap" style="cursor:pointer;">
-            <input type="checkbox" id="showLedsChk" />
-            <span>32 LED Dots</span>
-          </label>
+
+          <div class="hero-controls">
+            <div class="seg-group" id="heroVideoGroup" role="tablist" aria-label="Select HD stream">
+              <button class="seg active" data-vid="surf">Ocean Surf</button>
+              <button class="seg" data-vid="fireworks">Fireworks</button>
+              <button class="seg" data-vid="sintel">Sintel 2.39:1</button>
+              <button class="seg" data-vid="oceans">Deep Sea</button>
+              <button class="seg" data-vid="flower">Bloom</button>
+            </div>
+            <label class="pill-btn" for="heroVideoUpload">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+              <span>Your Video</span>
+              <input id="heroVideoUpload" type="file" accept="video/*" hidden />
+            </label>
+          </div>
+
+          <a href="#race" class="scroll-cue" aria-label="Scroll to explore">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 9l6 6 6-6"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 2: LIVE 1× REAL-TIME RACE ==================== -->
+    <section class="section race-section" id="race">
+      <div class="section-head">
+        <h2>Watch them finish.</h2>
+        <p class="story-lead">1× real-time replay of measured median timings on 4K UHD images (3840×2160, K = 16).</p>
+        <div class="controls-bar">
+          <div class="seg-group" id="raceFormatGroup" role="group" aria-label="Image format">
+            <button class="seg active" data-format="prog">4K Progressive</button>
+            <button class="seg" data-format="base">4K Baseline</button>
+            <button class="seg" data-format="png">4K PNG</button>
+          </div>
+          <div class="seg-group" id="raceDeviceGroup" role="group" aria-label="Target device">
+            <button class="seg active" data-device="m3">Apple M3</button>
+            <button class="seg" data-device="iphone16">iPhone 16 Pro</button>
+            <button class="seg" data-device="s24">Galaxy S24</button>
+            <button class="seg" data-device="pixel9">Pixel 9 Pro</button>
+            <button class="seg" data-device="axion">Google Axion</button>
+            <button class="seg" data-device="epyc">AMD EPYC</button>
+          </div>
+          <div class="race-actions">
+            <button class="pill-btn primary" id="replayRace">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              <span>Replay</span>
+            </button>
+            <label class="pill-btn" for="customImageInput">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Your Photo</span>
+              <input id="customImageInput" type="file" accept="image/*" hidden />
+            </label>
+          </div>
+        </div>
+        <div class="race-caption" id="raceCaption">Apple M3 · macOS arm64 · 5-ecosystem shootout · verified median (n = 15)</div>
+      </div>
+
+      <div class="race-grid" id="raceGrid"></div>
+    </section>
+
+    <!-- ==================== CHAPTER 3: SCROLL-DRIVEN ARCHITECTURE X-RAY ==================== -->
+    <section class="xray-track" id="xray">
+      <div class="xray-sticky">
+        <div class="section-head compact">
+          <h2>Skip 92% of the file.</h2>
+          <p class="story-lead" id="xrayCaption">Scroll to trace how libfastpalette eliminates the 33 MB RGB framebuffer.</p>
+        </div>
+        <div class="xray-canvas-wrap">
+          <canvas id="xrayCanvas"></canvas>
+        </div>
+        <div class="xray-steps" id="xraySteps">
+          <span class="xray-step-pill active" data-step="0">1 · Bitstream</span>
+          <span class="xray-step-pill" data-step="1">2 · Prog Al≤1 / SyncDC</span>
+          <span class="xray-step-pill" data-step="2">3 · 64 KiB L1 Lattice</span>
+          <span class="xray-step-pill" data-step="3">4 · DIN99d Swatches</span>
+        </div>
+        <div class="xray-progress-bar">
+          <div class="xray-progress-fill" id="xrayProgressFill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 4: VISUAL FIDELITY DIFF (SCROLL-WIPED) ==================== -->
+    <section class="quality-track" id="quality">
+      <div class="quality-sticky">
+        <div class="section-head compact">
+          <h2>Faster. Never muddier.</h2>
+          <p class="story-lead" id="qualityCaption">Scroll to wipe 64 KiB L1 DIN99d (4.02 ΔE₀₀) across alternative quantizers.</p>
+          <div class="controls-bar">
+            <div class="photo-switcher" id="qualityPhotoGroup" role="tablist" aria-label="Select comparison photo"></div>
+            <div class="seg-group" id="qualityCompGroup">
+              <button class="seg active" data-comp="k6">vs K=6 Semantic</button>
+              <button class="seg" data-comp="wu5bit">vs Wu 5-bit RGB</button>
+              <button class="seg" data-comp="oklab">vs Oklab L1-PCA</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="compare-stage" id="compareStage">
+          <canvas id="compareLeftCanvas" class="compare-canvas"></canvas>
+          <div class="compare-right-clip" id="compareRightClip">
+            <canvas id="compareRightCanvas" class="compare-canvas"></canvas>
+          </div>
+          <div class="compare-label left">
+            <span class="dot-good"></span>
+            <span>libfastpalette · DIN99d (16)</span>
+          </div>
+          <div class="compare-label right">
+            <span class="dot-comp"></span>
+            <span id="compareRightTitle">K=6 Semantic (Vibrant-style)</span>
+          </div>
+          <div class="compare-divider" id="compareDivider" role="slider" aria-label="Comparison split" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+            <div class="compare-handle">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M9 18l-6-6 6-6"/><path d="M15 6l6 6-6 6"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="swatch-comparison">
+          <div class="swatch-row-card highlight">
+            <div class="swatch-row-label">
+              <span>libfastpalette · DIN99d</span>
+              <em>4.02 ΔE₀₀ · 64 KiB L1</em>
+            </div>
+            <div class="swatch-strip" id="qualitySwatchesLeft"></div>
+          </div>
+          <div class="swatch-row-card">
+            <div class="swatch-row-label">
+              <span id="qualitySwatchesRightLabel">K=6 Semantic</span>
+              <em id="qualitySwatchesRightMeta">19.1 ΔE₀₀</em>
+            </div>
+            <div class="swatch-strip" id="qualitySwatchesRight"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 5: 120 HZ VIDEO HALO COMPARISON + MACOS FLOATING APP ==================== -->
+    <section class="realtime-track" id="ambient">
+      <div class="realtime-sticky">
+        <div class="section-head compact">
+          <h2>88 µs per frame.</h2>
+          <p class="story-lead" id="ambientCaption">AmbiL1 reads planar NV12 directly in L1 cache — 1.06% of a 120 Hz budget, with 0.60 µs Auto-Letterbox.</p>
+          <div class="controls-bar">
+            <div class="seg-group" id="ambientClipGroup">
+              <button class="seg active" data-clip="sintel">Sintel 2.39:1 Cinema</button>
+              <button class="seg" data-clip="fireworks">Fireworks 1080p</button>
+              <button class="seg" data-clip="surf">Ocean Surf HD</button>
+            </div>
+            <div class="seg-group" id="ambientCropGroup">
+              <button class="seg active" data-crop="on">Auto-Letterbox ON</button>
+              <button class="seg" data-crop="off">Letterbox OFF</button>
+            </div>
+          </div>
+        </div>
+
+        <video id="ambientSrcVideo" autoplay loop muted playsinline crossorigin="anonymous" hidden></video>
+
+        <div class="halo-arena">
+          <!-- LEFT: AmbiL1 120Hz Oklab + Auto-Letterbox -->
+          <div class="halo-stage">
+            <div class="halo-top-bar">
+              <span class="halo-pill">
+                <span class="pulse-dot live"></span>
+                <span>AmbiL1 · Oklab + Auto-Crop</span>
+              </span>
+              <span class="halo-lag good" id="ambiLeftBadge">88 µs · 120 Hz</span>
+            </div>
+            <div class="halo-video-wrap">
+              <canvas class="halo-stage-canvas" id="ambiHaloLeft" width="760" height="520" aria-hidden="true"></canvas>
+              <div class="halo-frame">
+                <canvas id="ambiVideoLeft" width="512" height="288"></canvas>
+              </div>
+            </div>
+            <div class="halo-bottom">
+              <div class="live-swatches" id="ambiSwatchesLeft"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT: Classic RGB Readback (No Letterbox Crop + Stale Readback Lag) -->
+          <div class="halo-stage">
+            <div class="halo-top-bar">
+              <span class="halo-pill">
+                <span class="pulse-dot lag"></span>
+                <span>Classic RGB Readback</span>
+              </span>
+              <span class="halo-lag warn" id="ambiRightBadge">+380 ms stale</span>
+            </div>
+            <div class="halo-video-wrap">
+              <canvas class="halo-stage-canvas" id="ambiHaloRight" width="760" height="520" aria-hidden="true"></canvas>
+              <div class="halo-frame">
+                <canvas id="ambiVideoRight" width="512" height="288"></canvas>
+                <div class="halo-stale-ring" id="ambiStaleBar"></div>
+              </div>
+            </div>
+            <div class="halo-bottom">
+              <div class="live-swatches" id="ambiSwatchesRight"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="macos-banner">
+          <div class="macos-banner-copy">
+            <strong>Native macOS Beyond-the-Window Player</strong>
+            <span>Borderless VideoToolbox NV12 → C99 AmbiL1 with a click-through 220 px halo floating over your desktop.</span>
+          </div>
+          <button class="install-chip" id="macosCopy" title="Copy macOS demo launch command">
+            <span>./demos/macos_ambient_player/build_and_run.sh</span>
+            <em id="macosCopyState">Copy</em>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 6: 64 KIB L1 DIN99D ==================== -->
+    <section class="section exp-section" id="din99d">
+      <div class="section-head">
+        <div class="exp-eyebrow">
+          <span class="pulse-dot live"></span>
+          <span>64 KiB L1 Cache-Resident Lattice</span>
+        </div>
+        <h2>DIN99d. Beats 847 KiB Wu.</h2>
+        <p class="story-lead">Lowest local STRESS (12.14) and lowest CIEDE2000 RMSE across 33 unseen DSLR photos — inside L1 cache.</p>
+      </div>
+
+      <div class="exp-canvas-card">
+        <canvas id="expCanvas"></canvas>
+      </div>
+
+      <div class="exp-metrics">
+        <div class="exp-card">
+          <div class="exp-card-label">Unseen DSLR · K = 16 (CIEDE2000)</div>
+          <div class="exp-bars">
+            <div class="exp-bar-row win">
+              <span>DIN99d (Cui)</span>
+              <div class="exp-track"><div class="exp-fill" style="width:62%"></div></div>
+              <strong>4.02 ΔE₀₀</strong>
+            </div>
+            <div class="exp-bar-row">
+              <span>CIELAB D65</span>
+              <div class="exp-track"><div class="exp-fill muted" style="width:66%"></div></div>
+              <strong>4.08 ΔE₀₀</strong>
+            </div>
+            <div class="exp-bar-row">
+              <span>Oklab (2020)</span>
+              <div class="exp-track"><div class="exp-fill muted" style="width:82%"></div></div>
+              <strong>4.53 ΔE₀₀</strong>
+            </div>
+            <div class="exp-bar-row">
+              <span>CAM16-UCS</span>
+              <div class="exp-track"><div class="exp-fill slow" style="width:90%"></div></div>
+              <strong>4.64 ΔE₀₀</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="exp-card center">
+          <div class="exp-card-label">Working Footprint</div>
+          <div class="exp-ram-visual">
+            <div class="ram-block l1">
+              <strong>64 KiB</strong>
+              <span>4-bit L1</span>
+            </div>
+            <span class="ram-vs">vs</span>
+            <div class="ram-block l2">
+              <strong>847 KiB</strong>
+              <span>5-bit L2 Wu</span>
+            </div>
+          </div>
+          <div class="exp-sub">13× smaller · TOST-equivalent (±0.05 ΔE₀₀)</div>
+        </div>
+
+        <div class="exp-card center">
+          <div class="exp-card-label">Bit-Exact Audits</div>
+          <div class="exp-targets">
+            <span>202/202 SyncDC ✓</span>
+            <span>0/75 Mobile Diff ✓</span>
+            <span>Valgrind 0 Leaks ✓</span>
+            <span>No Pthreads ✓</span>
+          </div>
+          <div class="exp-sub">Zero external runtime dependencies</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CHAPTER 7: 10 REAL DEVICES + TRADE-OFFS + 5 BINDINGS ==================== -->
+    <section class="section tradeoffs-section" id="devices">
+      <div class="section-head">
+        <h2>Verified on 10 devices.</h2>
+        <p class="story-lead">Apple silicon, 4 GCE cloud Linux architectures, and 5 physical iOS &amp; Android smartphones.</p>
+      </div>
+
+      <div class="device-grid" id="deviceGrid"></div>
+
+      <div class="section-head compact" style="margin-bottom: 32px;">
+        <h2>The whole picture.</h2>
+      </div>
+
+      <div class="bento-split">
+        <div class="bento-col">
+          <div class="col-pill good">Upsides</div>
+          <div class="bento-grid">
+            <div class="bento-tile">
+              <div class="tile-visual gauge-bars">
+                <span class="bar fast" style="width: 6%"></span>
+                <span class="bar slow" style="width: 100%"></span>
+              </div>
+              <div class="tile-title">4K Prog in 1.52 ms<span class="tile-note">21.4× vs libjpeg-turbo 1/8</span></div>
+            </div>
+
+            <div class="bento-tile">
+              <div class="tile-visual chip-visual">
+                <span class="chip-box">99.39%</span>
+                <span class="chip-sub">202/202 Exact</span>
+              </div>
+              <div class="tile-title">SyncDC-JPEG 4-Thread<span class="tile-note">2.02 ms 4K Baseline</span></div>
+            </div>
+
+            <div class="bento-tile">
+              <div class="tile-visual prism-strip">
+                <span style="background:#57ADD0"></span>
+                <span style="background:#368EBA"></span>
+                <span style="background:#B36420"></span>
+                <span style="background:#C28C4B"></span>
+                <span style="background:#597B4F"></span>
+                <span style="background:#782424"></span>
+              </div>
+              <div class="tile-title">DIN99d in 64 KiB L1<span class="tile-note">12.14 local STRESS</span></div>
+            </div>
+
+            <div class="bento-tile">
+              <div class="tile-visual chip-visual">
+                <span class="chip-box">88 µs</span>
+                <span class="chip-sub">11,310 FPS</span>
+              </div>
+              <div class="tile-title">120 Hz NV12 Halo<span class="tile-note">0.60 µs Auto-Letterbox</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-col">
+          <div class="col-pill warn">Trade-offs</div>
+          <div class="bento-grid">
+            <div class="bento-tile warn-tile">
+              <div class="tile-visual gauge-bars">
+                <span class="bar warn-bar" style="width: 94%"></span>
+                <span class="bar slow" style="width: 100%"></span>
+              </div>
+              <div class="tile-title">4K PNG ≈ 1.04×<span class="tile-note">DEFLATE-bound; zero FB</span></div>
+            </div>
+
+            <div class="bento-tile warn-tile">
+              <div class="tile-visual fallback-flow">
+                <span>WebP · HEIC</span>
+                <span class="arrow">→</span>
+                <span>RGBA API</span>
+              </div>
+              <div class="tile-title">Caller-Decoded Formats<span class="tile-note">JPEG · PNG · GIF · BMP native</span></div>
+            </div>
+
+            <div class="bento-tile warn-tile">
+              <div class="tile-visual fallback-flow">
+                <span>Q50 Al=1</span>
+                <span class="arrow">→</span>
+                <span>+0.33 ΔE₀₀</span>
+              </div>
+              <div class="tile-title">Low-Q Early-Exit Shift<span class="tile-note">+0.04 ΔE₀₀ at Q85</span></div>
+            </div>
+
+            <div class="bento-tile warn-tile">
+              <div class="tile-visual sdk-pill">
+                <span>&lt; 8×8 px</span>
+                <span>SparseAC</span>
+              </div>
+              <div class="tile-title">Tiny Neon Accents<span class="tile-note">Opt-in SparseAC recovers 34×</span></div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="control-row">
-        <div class="btn-group" id="videoPresetBtns">
-          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;margin-right:4px;">REAL VIDEO REELS:</span>
-          <button class="chip active" data-video="bluemoon">&#127754; Ocean &amp; Surf Cinema (HD)</button>
-          <button class="chip" data-video="fireworks">&#127878; Fireworks (1080p)</button>
-          <button class="chip cinema-pill" data-video="sintel">&#127916; Sintel Cinema (2.39:1)</button>
-          <button class="chip" data-video="oceans">&#128044; Deep Oceans</button>
-          <button class="chip" data-video="flower">&#127800; Macro Bloom</button>
-          <button class="chip" data-video="offline">&#129514; Offline C99 Test</button>
+      <!-- Clean 5-ecosystem quick-start -->
+      <div class="code-showcase">
+        <div class="code-top">
+          <div class="seg-group" id="langGroup">
+            <button class="seg active" data-lang="c">C99</button>
+            <button class="seg" data-lang="swift">Swift</button>
+            <button class="seg" data-lang="python">Python</button>
+            <button class="seg" data-lang="node">Node.js</button>
+            <button class="seg" data-lang="java">Java 24</button>
+          </div>
+          <button class="install-chip" id="codeCopy">
+            <span id="codeCopyLabel">Copy snippet</span>
+          </button>
         </div>
-        <span id="timeLabel" style="font-size:0.8rem;color:var(--muted);font-variant-numeric:tabular-nums;">0.0s / --</span>
+        <pre class="code-pre" id="codePre"></pre>
       </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span class="footer-brand">libfastpalette</span>
+      <button class="install-chip large" id="footerCopy">
+        <span>git clone https://github.com/Rahiche/libfastpalette.git</span>
+        <em id="footerCopyState">Copy</em>
+      </button>
+      <span class="footer-note">
+        <a href="https://github.com/Rahiche/libfastpalette" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Rahiche/libfastpalette/blob/main/paper/CONFERENCE_PAPER.md" target="_blank" rel="noopener">Paper</a>
+        <a href="https://github.com/Rahiche/libfastpalette/blob/main/paper/RESULTS.md" target="_blank" rel="noopener">Results</a>
+      </span>
     </div>
+  </footer>
 
-    <div class="metrics-row">
-      <div class="metric-card">
-        <div class="lbl">1080p C99 AmbiL1 Latency</div>
-        <div class="val emerald">88.4 &mu;s <span style="font-size:0.85rem;font-weight:600;">(11,310 FPS)</span></div>
-        <div class="sub">1.06% of 120 Hz budget &middot; Zero RGB framebuffer</div>
-      </div>
-      <div class="metric-card">
-        <div class="lbl">4K UHD C99 AmbiL1 Latency</div>
-        <div class="val sky">220.7 &mu;s <span style="font-size:0.85rem;font-weight:600;">(4,531 FPS)</span></div>
-        <div class="sub">Direct NV12 YUV &rarr; Oklab 128 KiB LUT</div>
-      </div>
-      <div class="metric-card">
-        <div class="lbl">Auto-Letterbox Detector</div>
-        <div class="val amber" id="cropMetric">16:9 Full Frame</div>
-        <div class="sub" id="cropSub">0.60 &mu;s/frame luma probe on NV12 Y plane</div>
-      </div>
-      <div class="metric-card">
-        <div class="lbl">Temporal Cut-Snap Smoother</div>
-        <div class="val" id="cutMetric" style="color:#e2e8f0;">Smooth EMA</div>
-        <div class="sub" id="cutSub">0.006 Oklab deadband &middot; &alpha;=1.0 on scene cuts</div>
-      </div>
-    </div>
-
-    <div class="led-compare-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;">
-        <strong>Live 32-LED Zone Telemetry (10 Top &middot; 10 Bottom &middot; 6 Left &middot; 6 Right)</strong>
-        <span style="color:var(--muted);">Watch zones 0&ndash;19 during Scene 2 (2.39:1 Letterbox)!</span>
-      </div>
-      <div class="led-strip-row">
-        <div class="led-strip-label" style="color:var(--emerald);">AmbiL1 (Oklab + Crop)</div>
-        <div class="led-strip" id="stripAmbi"></div>
-      </div>
-      <div class="led-strip-row">
-        <div class="led-strip-label" style="color:var(--rose);">Classic RGB (Naive)</div>
-        <div class="led-strip" id="stripRgb"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== TAB 2: 5-ECOSYSTEM BENCHMARKS ==================== -->
-  <section id="tab-bench" class="view">
-    <div class="bench-card">
-      <div class="bench-header">
-        <div>
-          <h2 style="font-size:1.1rem;">Head-to-Head Ecosystem Shootout</h2>
-          <p style="font-size:0.82rem;color:var(--muted);">Real median wall-clock latency (ms, lower is better) on Apple Silicon M-series, K=16 colors, identical encoded images.</p>
-        </div>
-        <div class="btn-group" id="ecoBtns">
-          <button class="chip active" data-eco="swift">Swift / Apple</button>
-          <button class="chip" data-eco="python">Python</button>
-          <button class="chip" data-eco="node">Node.js</button>
-          <button class="chip" data-eco="jvm">Java / Android</button>
-          <button class="chip" data-eco="c">C / C++ Native</button>
-        </div>
-      </div>
-
-      <div style="display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;margin-bottom:20px;">
-        <div class="btn-group" id="fmtBtns">
-          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;">FORMAT:</span>
-          <button class="chip active" data-fmt="prog">Progressive JPEG</button>
-          <button class="chip" data-fmt="base">Baseline JPEG</button>
-          <button class="chip" data-fmt="png">PNG</button>
-        </div>
-        <div class="btn-group" id="sizeBtns">
-          <span style="font-size:0.78rem;color:var(--muted);font-weight:600;">RESOLUTION:</span>
-          <button class="chip" data-size="256">256px</button>
-          <button class="chip" data-size="512">512px</button>
-          <button class="chip" data-size="1024">1024px</button>
-          <button class="chip" data-size="1920">1080p</button>
-          <button class="chip active" data-size="3840">4K (3840px)</button>
-        </div>
-      </div>
-
-      <div class="bar-list" id="benchBars"></div>
-    </div>
-
-    <div class="bench-card">
-      <h3 style="font-size:0.95rem;margin-bottom:10px;" id="scaleTblTitle">Scaling Across Resolutions (256px &rarr; 4K)</h3>
-      <div style="overflow-x:auto;">
-        <table class="scale-tbl" id="scaleTbl"></table>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== TAB 3: PALETTE LAB ==================== -->
-  <section id="tab-palette" class="view">
-    <div class="pal-grid">
-      <div class="preview-box">
-        <img id="palImg" src="assets/scene_sahara.jpg" alt="Scene preview" />
-        <div class="preset-thumbs" id="presetThumbs">
-          <img src="assets/scene_sahara.jpg" data-preset="sahara" class="active" alt="Sahara" />
-          <img src="assets/scene_crimson.jpg" data-preset="crimson" alt="Crimson" />
-          <img src="assets/scene_morpho.jpg" data-preset="morpho" alt="Morpho" />
-          <img src="assets/scene_alpine.jpg" data-preset="alpine" alt="Alpine" />
-        </div>
-        <label class="upload-drop" for="fileInput">
-          <strong>Drop or Click to Upload Any JPEG / PNG</strong>
-          <div style="font-size:0.74rem;margin-top:3px;" id="uploadHint">Runs native C99 on localhost or live in-browser quantization on GitHub Pages</div>
-          <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" style="display:none;" />
-        </label>
-      </div>
-      <div>
-        <div class="swatch-section">
-          <h3><span>DIN99d L1-PCA <small style="color:var(--emerald);font-weight:600;">(Default &middot; Best CIEDE2000 Fidelity)</small></span><span id="msDin" style="font-size:0.8rem;color:var(--muted);"></span></h3>
-          <div class="swatch-row" id="swDin"></div>
-        </div>
-        <div class="swatch-section">
-          <h3><span>Oklab L1-PCA <small style="color:var(--accent);font-weight:600;">(64 KiB AoS Lattice)</small></span><span id="msOk" style="font-size:0.8rem;color:var(--muted);"></span></h3>
-          <div class="swatch-row" id="swOk"></div>
-        </div>
-        <div class="swatch-section">
-          <h3><span>Classic 5-bit RGB Wu <small style="color:var(--muted);font-weight:600;">(Baseline Reference)</small></span><span id="msWu" style="font-size:0.8rem;color:var(--muted);"></span></h3>
-          <div class="swatch-row" id="swWu"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<script>
-let DATA = null;
-let NATIVE_BACKEND = false;
-let compareMode = "ambient";
-let glowMult = 1.20;
-let showLeds = false;
-let customVideoActive = true;
-let curVideoKey = "bluemoon";
-let curEco = "swift", curFmt = "prog", curSize = 3840;
-
-const VIDEO_PRESETS = {
-  bluemoon: {
-    url: "https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-720p.mp4",
-    startAt: 6.0,
-    live: true,
-    label: "Ocean & Surf Cinema (HD)"
-  },
-  fireworks: {
-    url: "https://upload.wikimedia.org/wikipedia/commons/transcoded/4/4c/Fireworks_Naperville_2022.webm/Fireworks_Naperville_2022.webm.1080p.vp9.webm",
-    startAt: 0.0,
-    live: true,
-    label: "Fireworks (1080p)"
-  },
-  sintel: {
-    url: "https://storage.googleapis.com/shaka-demo-assets/sintel-mp4-only/v-0720p-2500k-libx264.mp4",
-    startAt: 52.0,
-    live: true,
-    label: "Sintel Cinema (2.39:1)"
-  },
-  oceans: {
-    url: "https://vjs.zencdn.net/v/oceans.mp4",
-    startAt: 2.0,
-    live: true,
-    label: "Deep Oceans"
-  },
-  flower: {
-    url: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-    startAt: 0.0,
-    live: true,
-    label: "Macro Bloom"
-  },
-  offline: {
-    url: "assets/halo_reel.mp4",
-    startAt: 4.3,
-    live: false,
-    label: "Offline C99 Test"
-  }
-};
-
-const video = document.getElementById("demoVideo");
-const canvas = document.getElementById("haloCanvas");
-const ctx = canvas.getContext("2d");
-const studioWall = document.getElementById("studioWall");
-
-// Offscreen 160x90 sampler + live Oklab EMA smoother for user-uploaded videos
-const sampleCanvas = document.createElement("canvas");
-sampleCanvas.width = 160;
-sampleCanvas.height = 90;
-const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
-let liveAmbiState = null;
-let liveRgbState = null;
-
-function srgbToLin(c) {
-  const v = c / 255;
-  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-}
-function linToSrgb(v) {
-  const c = Math.max(0, Math.min(1, v));
-  return Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
-}
-function rgbToOklab(r, g, b) {
-  const lr = srgbToLin(r), lg = srgbToLin(g), lb = srgbToLin(b);
-  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-  return [
-    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
-  ];
-}
-function oklabToHex(L, a, b) {
-  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-  const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
-  const r = linToSrgb(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
-  const g = linToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
-  const bl = linToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
-  return "#" + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1);
-}
-
-function extractLiveVideoZones() {
-  if (!video.videoWidth || !video.videoHeight) return null;
-  const W = 160, H = 90;
-  sampleCtx.drawImage(video, 0, 0, W, H);
-  const px = sampleCtx.getImageData(0, 0, W, H).data;
-
-  // Auto-letterbox detection on top/bottom rows
-  let topBar = 0, botBar = 0;
-  for (let y = 0; y < Math.floor(H * 0.28); y++) {
-    let sum = 0;
-    for (let x = 8; x < W - 8; x += 8) {
-      const o = (y * W + x) * 4;
-      sum += 0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2];
-    }
-    if (sum / ((W - 16) / 8) < 16) topBar = y + 1;
-    else break;
-  }
-  for (let y = H - 1; y >= H - Math.floor(H * 0.28); y--) {
-    let sum = 0;
-    for (let x = 8; x < W - 8; x += 8) {
-      const o = (y * W + x) * 4;
-      sum += 0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2];
-    }
-    if (sum / ((W - 16) / 8) < 16) botBar = H - y;
-    else break;
-  }
-  if (topBar < 4 || botBar < 4) { topBar = 0; botBar = 0; }
-
-  const bandY = Math.max(8, Math.floor((H - topBar - botBar) * 0.18));
-  const bandX = Math.max(10, Math.floor(W * 0.12));
-
-  function avgBoxOklab(x0, y0, x1, y1) {
-    let sL = 0, sa = 0, sb = 0, n = 0;
-    for (let y = y0; y < y1; y += 2) {
-      for (let x = x0; x < x1; x += 2) {
-        const o = (y * W + x) * 4;
-        const [L, a, b] = rgbToOklab(px[o], px[o + 1], px[o + 2]);
-        sL += L; sa += a; sb += b; n++;
-      }
-    }
-    return n ? [sL / n, sa / n, sb / n] : [0, 0, 0];
-  }
-  function avgBoxRgb(x0, y0, x1, y1) {
-    let sr = 0, sg = 0, sb = 0, n = 0;
-    for (let y = y0; y < y1; y += 2) {
-      for (let x = x0; x < x1; x += 2) {
-        const o = (y * W + x) * 4;
-        sr += px[o]; sg += px[o + 1]; sb += px[o + 2]; n++;
-      }
-    }
-    return n ? [sr / n, sg / n, sb / n] : [0, 0, 0];
-  }
-
-  const rawAmbi = [], rawRgb = [];
-  const yTop = topBar, yBot = H - botBar;
-  for (let i = 0; i < 10; i++) {
-    const x0 = Math.floor((i * W) / 10), x1 = Math.floor(((i + 1) * W) / 10);
-    rawAmbi.push(avgBoxOklab(x0, yTop, x1, Math.min(yBot, yTop + bandY)));
-    rawRgb.push(avgBoxRgb(x0, 0, x1, Math.floor(H * 0.18)));
-  }
-  for (let i = 0; i < 10; i++) {
-    const x0 = Math.floor((i * W) / 10), x1 = Math.floor(((i + 1) * W) / 10);
-    rawAmbi.push(avgBoxOklab(x0, Math.max(yTop, yBot - bandY), x1, yBot));
-    rawRgb.push(avgBoxRgb(x0, H - Math.floor(H * 0.18), x1, H));
-  }
-  for (let i = 0; i < 6; i++) {
-    const y0 = yTop + Math.floor((i * (yBot - yTop)) / 6);
-    const y1 = yTop + Math.floor(((i + 1) * (yBot - yTop)) / 6);
-    rawAmbi.push(avgBoxOklab(0, y0, bandX, y1));
-    rawRgb.push(avgBoxRgb(0, Math.floor((i * H) / 6), bandX, Math.floor(((i + 1) * H) / 6)));
-  }
-  for (let i = 0; i < 6; i++) {
-    const y0 = yTop + Math.floor((i * (yBot - yTop)) / 6);
-    const y1 = yTop + Math.floor(((i + 1) * (yBot - yTop)) / 6);
-    rawAmbi.push(avgBoxOklab(W - bandX, y0, W, y1));
-    rawRgb.push(avgBoxRgb(W - bandX, Math.floor((i * H) / 6), W, Math.floor(((i + 1) * H) / 6)));
-  }
-
-  let isCut = 0;
-  if (!liveAmbiState) {
-    liveAmbiState = rawAmbi.map(v => [...v]);
-    liveRgbState = rawRgb.map(v => [...v]);
-  } else {
-    let meanDiff = 0;
-    for (let i = 0; i < 32; i++) {
-      const dL = rawAmbi[i][0] - liveAmbiState[i][0];
-      const da = rawAmbi[i][1] - liveAmbiState[i][1];
-      const db = rawAmbi[i][2] - liveAmbiState[i][2];
-      meanDiff += Math.sqrt(dL * dL + da * da + db * db);
-    }
-    meanDiff /= 32;
-    isCut = meanDiff > 0.16 ? 1 : 0;
-    // Smooth liquid perceptual Oklab glide (melts smoothly from color to color in YouTube Ambient Mode!)
-    const alpha = (compareMode === "ambient") ? 0.065 : (isCut ? 1.0 : 0.22);
-    for (let i = 0; i < 32; i++) {
-      const dL = rawAmbi[i][0] - liveAmbiState[i][0];
-      const da = rawAmbi[i][1] - liveAmbiState[i][1];
-      const db = rawAmbi[i][2] - liveAmbiState[i][2];
-      if (compareMode === "ambient" || Math.sqrt(dL * dL + da * da + db * db) > 0.006 || isCut) {
-        liveAmbiState[i][0] += alpha * dL;
-        liveAmbiState[i][1] += alpha * da;
-        liveAmbiState[i][2] += alpha * db;
-      }
-      liveRgbState[i][0] += 0.15 * (rawRgb[i][0] - liveRgbState[i][0]);
-      liveRgbState[i][1] += 0.15 * (rawRgb[i][1] - liveRgbState[i][1]);
-      liveRgbState[i][2] += 0.15 * (rawRgb[i][2] - liveRgbState[i][2]);
-    }
-  }
-  // Spatial perimeter smoothing in Ambient mode so adjacent zones melt continuously into one another
-  let aHex;
-  if (compareMode === "ambient") {
-    const ring = [
-      0,1,2,3,4,5,6,7,8,9,
-      26,27,28,29,30,31,
-      19,18,17,16,15,14,13,12,11,10,
-      25,24,23,22,21,20
-    ];
-    aHex = new Array(32);
-    for (let k = 0; k < 32; k++) {
-      const p = liveAmbiState[ring[(k + 31) % 32]];
-      const c = liveAmbiState[ring[k]];
-      const n = liveAmbiState[ring[(k + 1) % 32]];
-      aHex[ring[k]] = oklabToHex(
-        0.22 * p[0] + 0.56 * c[0] + 0.22 * n[0],
-        0.22 * p[1] + 0.56 * c[1] + 0.22 * n[1],
-        0.22 * p[2] + 0.56 * c[2] + 0.22 * n[2]
-      );
-    }
-  } else {
-    aHex = liveAmbiState.map(([L, a, b]) => oklabToHex(L, a, b));
-  }
-  const rHex = liveRgbState.map(([r, g, b]) =>
-    "#" + ((1 << 24) + (Math.round(r) << 16) + (Math.round(g) << 8) + Math.round(b)).toString(16).slice(1)
-  );
-  const scaleY = video.videoHeight / H;
-  return { aZones: aHex, rZones: rHex, cropTop: Math.round(topBar * scaleY), cropBot: Math.round(botBar * scaleY), isCut };
-}
-
-document.getElementById("videoUploadInput").addEventListener("change", (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  customVideoActive = true;
-  liveAmbiState = null;
-  liveRgbState = null;
-  video.src = URL.createObjectURL(file);
-  video.muted = false;
-  video.play();
-  document.getElementById("playPauseBtn").textContent = "Pause";
-});
-
-// Build 32-LED telemetry cells
-const stripAmbi = document.getElementById("stripAmbi");
-const stripRgb = document.getElementById("stripRgb");
-const ambiCells = [], rgbCells = [];
-for (let i = 0; i < 32; i++) {
-  const ca = document.createElement("div"); ca.className = "led-cell"; stripAmbi.appendChild(ca); ambiCells.push(ca);
-  const cr = document.createElement("div"); cr.className = "led-cell"; stripRgb.appendChild(cr); rgbCells.push(cr);
-}
-
-// Tabs
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-  });
-});
-
-// Compare mode chips
-document.querySelectorAll("[data-mode]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("[data-mode]").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    compareMode = btn.dataset.mode;
-    const div = document.getElementById("splitDivider");
-    const lL = document.getElementById("labelLeft");
-    const lR = document.getElementById("labelRight");
-    const ledChk = document.getElementById("showLedsChk");
-    if (compareMode === "ambient") {
-      studioWall.classList.add("yt-ambient");
-      div.style.display = "none";
-      lL.style.display = "none";
-      lR.style.display = "none";
-      showLeds = false;
-      ledChk.checked = false;
-    } else if (compareMode === "split") {
-      studioWall.classList.remove("yt-ambient");
-      div.style.display = "block";
-      lL.style.display = "block"; lL.textContent = "libfastpalette AmbiL1 \u00B7 Oklab + Auto-Letterbox";
-      lR.style.display = "block"; lR.textContent = "Classic RGB Avg (Hyperion) \u00B7 Lag + Black Bars";
-      showLeds = true;
-      ledChk.checked = true;
-    } else if (compareMode === "ambil1") {
-      studioWall.classList.remove("yt-ambient");
-      div.style.display = "none";
-      lL.style.display = "block"; lL.textContent = "libfastpalette AmbiL1 \u00B7 88.4 \u03BCs @ 1080p (11,310 FPS)";
-      lR.style.display = "none";
-      showLeds = true;
-      ledChk.checked = true;
-    } else {
-      studioWall.classList.remove("yt-ambient");
-      div.style.display = "none";
-      lL.style.display = "none";
-      lR.style.display = "block"; lR.textContent = "Classic RGB Zone Avg (Hyperion) \u00B7 Naive Full-Frame";
-      showLeds = true;
-      ledChk.checked = true;
-    }
-  });
-});
-
-document.getElementById("playPauseBtn").addEventListener("click", (e) => {
-  if (video.paused) { video.play(); e.target.textContent = "Pause"; }
-  else { video.pause(); e.target.textContent = "Play"; }
-});
-document.getElementById("glowSlider").addEventListener("input", (e) => { glowMult = Number(e.target.value) / 100; });
-document.getElementById("showLedsChk").addEventListener("change", (e) => { showLeds = e.target.checked; });
-
-function selectVideoPreset(key) {
-  const preset = VIDEO_PRESETS[key] || VIDEO_PRESETS.offline;
-  curVideoKey = key;
-  customVideoActive = preset.live;
-  liveAmbiState = null;
-  liveRgbState = null;
-  document.querySelectorAll("#videoPresetBtns [data-video]").forEach(b => {
-    b.classList.toggle("active", b.dataset.video === key);
-  });
-  video.crossOrigin = "anonymous";
-  video.src = preset.url;
-  video.muted = true;
-  const seekOnLoad = () => {
-    if (preset.startAt > 0 && video.duration && preset.startAt < video.duration - 2) {
-      video.currentTime = preset.startAt;
-    }
-    video.play().catch(() => {});
-    video.removeEventListener("loadedmetadata", seekOnLoad);
-  };
-  video.addEventListener("loadedmetadata", seekOnLoad);
-  video.play().catch(() => {});
-  document.getElementById("playPauseBtn").textContent = "Pause";
-}
-
-video.addEventListener("error", () => {
-  if (curVideoKey !== "offline") {
-    selectVideoPreset("offline");
-  }
-});
-
-document.querySelectorAll("#videoPresetBtns [data-video]").forEach(btn => {
-  btn.addEventListener("click", () => selectVideoPreset(btn.dataset.video));
-});
-
-// Start with smooth real-life HD Ocean & Surf cinema video!
-selectVideoPreset("bluemoon");
-
-function hexToRgb(h) {
-  const v = parseInt(h.slice(1), 16);
-  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
-}
-
-// Compute 32 LED emitter coordinates around the TV inside the 1440x980 halo canvas
-// TV sits inside canvas at x:[290..1150] (width 860), y:[248..732] (height 484)
-// Generous 290px horizontal & 248px vertical margin inside canvas -> ZERO edge clipping!
-const LED_POS = [];
-const TV = { x0: 290, x1: 1150, y0: 248, y1: 732 };
-for (let i = 0; i < 10; i++) LED_POS.push({ x: TV.x0 + ((i + 0.5) / 10) * (TV.x1 - TV.x0), y: TV.y0 - 4, side: "top", isRight: i >= 5 });
-for (let i = 0; i < 10; i++) LED_POS.push({ x: TV.x0 + ((i + 0.5) / 10) * (TV.x1 - TV.x0), y: TV.y1 + 4, side: "bot", isRight: i >= 5 });
-for (let i = 0; i < 6; i++)  LED_POS.push({ x: TV.x0 - 4, y: TV.y0 + ((i + 0.5) / 6) * (TV.y1 - TV.y0), side: "left", isRight: false });
-for (let i = 0; i < 6; i++)  LED_POS.push({ x: TV.x1 + 4, y: TV.y0 + ((i + 0.5) / 6) * (TV.y1 - TV.y0), side: "right", isRight: true });
-
-let cutFlashUntil = 0;
-
-function renderHaloFrame() {
-  let aZones = null, rZones = null, cropTop = 0, cropBot = 0, isCut = 0;
-  if (customVideoActive) {
-    const t = video.currentTime || 0;
-    const dur = video.duration || 0;
-    document.getElementById("timeLabel").textContent = t.toFixed(1) + "s / " + (dur ? dur.toFixed(1) + "s" : "--");
-    const live = extractLiveVideoZones();
-    if (live) {
-      aZones = live.aZones; rZones = live.rZones;
-      cropTop = live.cropTop; cropBot = live.cropBot; isCut = live.isCut;
-    }
-  } else if (DATA) {
-    const t = video.currentTime || 0;
-    document.getElementById("timeLabel").textContent = t.toFixed(1) + "s / 16.0s";
-    const totalSteps = DATA.ambi_zones.length;
-    const idx = Math.min(totalSteps - 1, Math.max(0, Math.floor((t % 16.0) * DATA.telemetry_fps)));
-    aZones = DATA.ambi_zones[idx];
-    rZones = DATA.rgb_zones[idx];
-    [cropTop, cropBot, isCut] = DATA.crop_cut[idx];
-  }
-
-  if (aZones && rZones) {
-    if (isCut) cutFlashUntil = performance.now() + 650;
-
-    // Update telemetry badges
-    const cropBanner = document.getElementById("cropBanner");
-    const cropMetric = document.getElementById("cropMetric");
-    if (cropTop > 0 || cropBot > 0) {
-      if (compareMode !== "ambient") cropBanner.classList.add("visible");
-      else cropBanner.classList.remove("visible");
-      cropMetric.textContent = `2.39:1 (${cropTop}px / ${cropBot}px)`;
-      cropMetric.className = "val emerald";
-    } else {
-      cropBanner.classList.remove("visible");
-      cropMetric.textContent = "16:9 Full Frame";
-      cropMetric.className = "val amber";
-    }
-    const cutMetric = document.getElementById("cutMetric");
-    if (performance.now() < cutFlashUntil) {
-      cutMetric.textContent = "\u26A1 CUT SNAP (\u03B1 = 1.0)";
-      cutMetric.style.color = "#34d399";
-    } else {
-      cutMetric.textContent = "Deadband EMA";
-      cutMetric.style.color = "#e2e8f0";
-    }
-
-    // Update 32-LED strips
-    for (let i = 0; i < 32; i++) {
-      ambiCells[i].style.backgroundColor = aZones[i];
-      rgbCells[i].style.backgroundColor = rZones[i];
-    }
-
-    // Draw vivid physical wall halo onto haloCanvas with smooth organic breathing & tangential flow
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.globalCompositeOperation = "screen";
-    const isYT = (compareMode === "ambient");
-    const phase = performance.now() * 0.0011;
-    const maxSafeRadius = 212;
-    const baseRadius = Math.min(maxSafeRadius * 0.90, (isYT ? 175 : 145) * glowMult);
-    for (let i = 0; i < 32; i++) {
-      const pos = LED_POS[i];
-      const useRgb = (compareMode === "rgb") || (compareMode === "split" && pos.isRight);
-      const hex = useRgb ? rZones[i] : aZones[i];
-      const [r, g, b] = hexToRgb(hex);
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const boost = lum < 12 ? 1.0 : Math.min(2.15, (isYT ? 1.48 : 1.35) + (60 / (lum + 45)));
-      const wr = Math.min(255, Math.round(r * boost));
-      const wg = Math.min(255, Math.round(g * boost));
-      const wb = Math.min(255, Math.round(b * boost));
-      const wave = isYT ? Math.sin(phase + i * 0.52) : 0;
-      const drift = isYT ? Math.cos(phase * 0.72 + i * 0.41) * 16 : 0;
-      const tx = (pos.side === "top") ? 1 : (pos.side === "bot" ? -1 : 0.25);
-      const ty = (pos.side === "right") ? 1 : (pos.side === "left" ? -1 : 0.25);
-      const ex = pos.x + tx * drift;
-      const ey = pos.y + ty * drift;
-      const radius = Math.min(maxSafeRadius, baseRadius * (isYT ? (1.0 + 0.09 * wave) : 1.0));
-      const baseAlpha = isYT ? (0.46 + (lum / 255) * 0.52) : (0.42 + (lum / 255) * 0.55);
-      const alpha = lum < 10 ? 0.04 : Math.min(0.95, baseAlpha * glowMult * (isYT ? (0.94 + 0.08 * wave) : 1.0));
-      const grad = ctx.createRadialGradient(ex, ey, isYT ? 16 : 4, ex, ey, radius);
-      grad.addColorStop(0, `rgba(${wr},${wg},${wb},${alpha.toFixed(3)})`);
-      grad.addColorStop(0.28, `rgba(${wr},${wg},${wb},${(alpha * 0.58).toFixed(3)})`);
-      grad.addColorStop(0.56, `rgba(${wr},${wg},${wb},${(alpha * 0.22).toFixed(3)})`);
-      grad.addColorStop(0.80, `rgba(${wr},${wg},${wb},${(alpha * 0.04).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${wr},${wg},${wb},0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(ex, ey, radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalCompositeOperation = "source-over";
-
-    if (showLeds && !isYT) {
-      for (let i = 0; i < 32; i++) {
-        const pos = LED_POS[i];
-        const useRgb = (compareMode === "rgb") || (compareMode === "split" && pos.isRight);
-        ctx.fillStyle = useRgb ? rZones[i] : aZones[i];
-        ctx.strokeStyle = "rgba(255,255,255,0.45)";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  }
-  requestAnimationFrame(renderHaloFrame);
-}
-
-// ==================== BENCHMARK EXPLORER ====================
-const ECO_SERIES = {
-  swift: [
-    { key: "fp_t4_ms", short: "libfastpalette T=4", label: "libfastpalette (SyncDC 4T)", sub: "DIN99d Direct-L1 C99 via SwiftPM", cls: "fp" },
-    { key: "fp_t1_ms", short: "libfastpalette T=1", label: "libfastpalette (Single-Thread)", sub: "DIN99d Direct-L1 C99", cls: "fp1" },
-    { key: "imageio_thumb_mmcq_ms", short: "ImageIO 112px+MMCQ", label: "Apple ImageIO 112px + MMCQ", sub: "Hardware thumbnail + ColorThiefSwift algo", cls: "comp" },
-    { key: "coreimage_cikmeans_gpu_ms", short: "CoreImage GPU", label: "Apple CoreImage CIKMeans (GPU)", sub: "Metal GPU perceptual k-means", cls: "slow" },
-    { key: "imageio_full_decode_ms", short: "ImageIO Full", label: "Apple ImageIO Full Decode Only", sub: "No quantization included", cls: "comp" },
-  ],
-  python: [
-    { key: "fp_t4_ms", short: "libfastpalette T=4", label: "libfastpalette (SyncDC 4T)", sub: "Zero-dep ctypes + Direct-L1 DIN99d", cls: "fp" },
-    { key: "fp_t1_ms", short: "libfastpalette T=1", label: "libfastpalette (Single-Thread)", sub: "Zero-dep ctypes + Direct-L1 DIN99d", cls: "fp1" },
-    { key: "pillow_draft_mmcq_ms", short: "Pillow draft+MMCQ", label: "Pillow draft() + MEDIANCUT", sub: "Fastest Pillow 112px trick", cls: "comp" },
-    { key: "pillow_fastoctree_full_ms", short: "Pillow Full", label: "Pillow Full FASTOCTREE", sub: "Standard full-frame Pillow quantize", cls: "comp" },
-    { key: "modern_colorthief_q10_ms", short: "modern_colorthief", label: "modern_colorthief (Rust/PyO3)", sub: "Rust image decode + MMCQ q=10", cls: "slow" },
-  ],
-  node: [
-    { key: "fp_t4_ms", short: "libfastpalette T=4", label: "libfastpalette (SyncDC 4T)", sub: "Zero-dep N-API + Direct-L1 DIN99d", cls: "fp" },
-    { key: "fp_t1_ms", short: "libfastpalette T=1", label: "libfastpalette (Single-Thread)", sub: "Zero-dep N-API + Direct-L1 DIN99d", cls: "fp1" },
-    { key: "sharp_quantize_ms", short: "sharp + quantize", label: "sharp (libvips SIMD) + quantize", sub: "112px resize + MMCQ", cls: "comp" },
-    { key: "colorthief_node_ms", short: "colorthief", label: "colorthief (npm)", sub: "sharp backend + MMCQ q=10", cls: "slow" },
-    { key: "node_vibrant_ms", short: "node-vibrant", label: "node-vibrant v4", sub: "Full decode + MMCQ palette", cls: "slow" },
-  ],
-  jvm: [
-    { key: "fp_t4_ms", short: "libfastpalette T=4", label: "libfastpalette (SyncDC 4T)", sub: "Java 24 Panama FFM + Direct-L1", cls: "fp" },
-    { key: "fp_t1_ms", short: "libfastpalette T=1", label: "libfastpalette (Single-Thread)", sub: "Java 24 Panama FFM + Direct-L1", cls: "fp1" },
-    { key: "imageio_sub_aosp_ms", short: "Sub ImageIO+AOSP", label: "Subsampled ImageIO + AOSP Palette", sub: "inSampleSize + ColorCutQuantizer MMCQ", cls: "comp" },
-    { key: "imageio_full_aosp_ms", short: "Full ImageIO+AOSP", label: "Full ImageIO + AOSP Palette", sub: "Full decode + resize + ColorCutQuantizer", cls: "slow" },
-  ],
-  c: [
-    { key: "fp_t4_ms", short: "libfastpalette T=4", label: "libfastpalette (SyncDC 4T)", sub: "Zero-framebuffer Direct-L1 DIN99d", cls: "fp" },
-    { key: "fp_t1_ms", short: "libfastpalette T=1", label: "libfastpalette (Single-Thread)", sub: "Zero-framebuffer Direct-L1 DIN99d", cls: "fp1" },
-    { key: "turbo_1_8_ms", short: "libjpeg-turbo 1/8", label: "libjpeg-turbo 3.1.3 (1/8 SIMD)", sub: "1/8 scaled DCT + L1-PCA", cls: "comp" },
-    { key: "native_full_ms", short: "libjpeg-turbo / libpng", label: "libjpeg-turbo 1/1 | libpng 1.6.59", sub: "Full native SIMD decode + L1-PCA", cls: "slow" },
-  ]
-};
-
-function renderBenchmarks() {
-  if (!DATA) return;
-  const rows = DATA.benchmarks[curEco];
-  const row = rows.find(r => r.size === curSize && r.fmt === curFmt);
-  if (!row) return;
-  const series = ECO_SERIES[curEco].filter(s => row[s.key] && row[s.key] > 0);
-  const fpBest = Math.min(row.fp_t4_ms, row.fp_t1_ms);
-  const maxVal = Math.max(...series.map(s => row[s.key]));
-
-  const barsEl = document.getElementById("benchBars");
-  barsEl.innerHTML = "";
-  series.forEach(s => {
-    const val = row[s.key];
-    const pct = Math.max(2.5, (val / maxVal) * 100);
-    const isFp = s.key.startsWith("fp_");
-    const ratio = val / fpBest;
-    const badge = (!isFp && ratio >= 1.05)
-      ? `<span class="speedup-badge">${ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)}&times; slower</span>`
-      : (isFp && val === fpBest ? `<span class="speedup-badge">FASTEST</span>` : "");
-    barsEl.innerHTML += `
-      <div class="bar-row">
-        <div class="bar-name">${s.label}<small>${s.sub}</small></div>
-        <div class="bar-track"><div class="bar-fill ${s.cls}" style="width:${pct.toFixed(1)}%">${pct > 18 ? val.toFixed(2) + " ms" : ""}</div></div>
-        <div class="bar-ms">${val.toFixed(2)} ms ${badge}</div>
-      </div>`;
-  });
-
-  // Scaling table across all 5 sizes
-  const fmtRows = rows.filter(r => r.fmt === curFmt);
-  const tbl = document.getElementById("scaleTbl");
-  let hdr = "<tr><th>Resolution</th>" + series.map(s => `<th>${s.short}</th>`).join("") + "<th>Speedup vs Fastest Rival</th></tr>";
-  let body = fmtRows.map(r => {
-    const bestFp = Math.min(r.fp_t4_ms, r.fp_t1_ms);
-    const rivals = series.filter(s => !s.key.startsWith("fp_") && r[s.key] > 0).map(s => r[s.key]);
-    const bestRival = rivals.length ? Math.min(...rivals) : bestFp;
-    const sp = bestRival / bestFp;
-    return `<tr class="${r.size === curSize ? "highlight" : ""}">
-      <td>${r.size}px (${(r.bytes/1024).toFixed(0)} KB)</td>
-      ${series.map(s => `<td>${r[s.key] ? r[s.key].toFixed(2) + " ms" : "—"}</td>`).join("")}
-      <td><strong>${sp >= 10 ? sp.toFixed(1) : sp.toFixed(2)}&times;</strong></td>
-    </tr>`;
-  }).join("");
-  tbl.innerHTML = hdr + body;
-}
-
-function wireGroup(id, setter) {
-  document.querySelectorAll(`#${id} .chip`).forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(`#${id} .chip`).forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      setter(btn);
-      renderBenchmarks();
-    });
-  });
-}
-wireGroup("ecoBtns", b => curEco = b.dataset.eco);
-wireGroup("fmtBtns", b => curFmt = b.dataset.fmt);
-wireGroup("sizeBtns", b => curSize = Number(b.dataset.size));
-
-// ==================== TAB 3: PALETTE LAB ====================
-function renderSwatches(elId, colors) {
-  const el = document.getElementById(elId);
-  el.innerHTML = colors.slice(0, 12).map(c =>
-    `<div class="swatch" style="background:${c.hex}">${c.hex}</div>`
-  ).join("");
-}
-
-function loadPreset(name) {
-  if (!DATA || !DATA.presets[name]) return;
-  document.getElementById("palImg").src = `assets/scene_${name}.jpg`;
-  const p = DATA.presets[name];
-  renderSwatches("swDin", p.din99d);
-  renderSwatches("swOk", p.oklab);
-  renderSwatches("swWu", p.wu5bit);
-  document.getElementById("msDin").textContent = "Precomputed C99 v0.2.0";
-  document.getElementById("msOk").textContent = "Precomputed C99 v0.2.0";
-  document.getElementById("msWu").textContent = "Precomputed C99 v0.2.0";
-}
-
-document.querySelectorAll("#presetThumbs img").forEach(img => {
-  img.addEventListener("click", () => {
-    document.querySelectorAll("#presetThumbs img").forEach(i => i.classList.remove("active"));
-    img.classList.add("active");
-    loadPreset(img.dataset.preset);
-  });
-});
-
-// Live upload: hits native C99 /api/extract if running locally, else fast JS Oklab fallback!
-document.getElementById("fileInput").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  document.getElementById("palImg").src = url;
-  if (NATIVE_BACKEND) {
-    const buf = await file.arrayBuffer();
-    const res = await fetch("/api/extract", { method: "POST", body: buf });
-    const j = await res.json();
-    renderSwatches("swDin", j.din99d.colors);
-    renderSwatches("swOk", j.oklab.colors);
-    renderSwatches("swWu", j.wu5bit.colors);
-    document.getElementById("msDin").textContent = `${j.din99d.ms.toFixed(2)} ms (Native C99)`;
-    document.getElementById("msOk").textContent = `${j.oklab.ms.toFixed(2)} ms (Native C99)`;
-    document.getElementById("msWu").textContent = `${j.wu5bit.ms.toFixed(2)} ms (Native C99)`;
-  } else {
-    // Client-side Canvas fallback for GitHub Pages static uploads
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement("canvas");
-      c.width = 160; c.height = 160;
-      const g = c.getContext("2d");
-      g.drawImage(img, 0, 0, 160, 160);
-      const d = g.getImageData(0, 0, 160, 160).data;
-      const bins = new Map();
-      for (let i = 0; i < d.length; i += 4) {
-        const k = ((d[i] >> 4) << 8) | ((d[i+1] >> 4) << 4) | (d[i+2] >> 4);
-        const cur = bins.get(k) || [0, 0, 0, 0];
-        cur[0]++; cur[1] += d[i]; cur[2] += d[i+1]; cur[3] += d[i+2];
-        bins.set(k, cur);
-      }
-      const top = [...bins.values()].sort((a,b) => b[0]-a[0]).slice(0, 12).map(b => {
-        const r = Math.round(b[1]/b[0]), gr = Math.round(b[2]/b[0]), bl = Math.round(b[3]/b[0]);
-        return { hex: "#" + [r,gr,bl].map(x => x.toString(16).padStart(2,"0")).join("").toUpperCase() };
-      });
-      renderSwatches("swDin", top);
-      renderSwatches("swOk", top);
-      renderSwatches("swWu", top);
-      document.getElementById("msDin").textContent = "Browser preview (run server.py for native C99)";
-      document.getElementById("msOk").textContent = "Browser preview";
-      document.getElementById("msWu").textContent = "Browser preview";
-    };
-    img.src = url;
-  }
-});
-
-// Init
-(async function init() {
-  try {
-    const h = await fetch("/api/health");
-    if (h.ok) {
-      const j = await h.json();
-      if (j.ok) {
-        NATIVE_BACKEND = true;
-        document.getElementById("backendPill").innerHTML = `<span class="dot"></span> Live Native C99 Backend (v${j.version})`;
-      }
-    }
-  } catch (_) {}
-
-  const resp = await fetch("assets/demo_data.json");
-  DATA = await resp.json();
-  renderBenchmarks();
-  loadPreset("sahara");
-  requestAnimationFrame(renderHaloFrame);
-})();
-</script>
+  <script src="quantizer.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
