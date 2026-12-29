@@ -22,7 +22,7 @@ SRCS := src/fast_palette.c \
 
 OBJS := $(patsubst src/%.c,build/obj/%.o,$(SRCS))
 
-.PHONY: all clean test asan node
+.PHONY: all clean test asan node stats
 
 all: build/$(SHLIB) build/libfastpalette.a
 
@@ -41,9 +41,12 @@ build/libfastpalette.a: $(OBJS) | build
 build/obj/%.o: src/%.c include/fast_palette.h src/fp_internal.h | build/obj
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: build/$(SHLIB)
+test: build/$(SHLIB) build/libfastpalette.a
 	$(CC) $(CFLAGS) tests/test_core.c build/libfastpalette.a -o build/test_core $(LDFLAGS)
 	./build/test_core
+
+stats:
+	python3 benchmarks/repro/analyze_stats.py
 
 asan: | build
 	$(CC) -O2 -g -std=c99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \

@@ -45,7 +45,7 @@ if(FP_BUILD_TESTS)
   enable_testing()
   add_executable(test_core tests/test_core.c)
   target_link_libraries(test_core PRIVATE fastpalette_static)
-  add_test(NAME test_core COMMAND test_core)
+  add_test(NAME test_core COMMAND test_core WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 
 install(TARGETS fastpalette fastpalette_static

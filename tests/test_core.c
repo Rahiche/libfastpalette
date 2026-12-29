@@ -153,55 +153,120 @@ static void test_ambil1_nv12_and_smoother(void) {
   printf("  [PASS] AmbiL1 NV12 (BT.601 128K + BT.709 38.4K trilinear + auto-letterbox + cut snap)\n");
 }
 
-static void test_optional_jpeg_file(const char* path) {
+static uint8_t* read_required_fixture(const char* path, size_t* out_len) {
   FILE* f = fopen(path, "rb");
-  if (!f) return;
-  fseek(f, 0, SEEK_END);
+  if (!f) {
+    fprintf(stderr, "ERROR: required test fixture missing: %s (run tests from repository root)\n", path);
+    exit(1);
+  }
+  if (fseek(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    fprintf(stderr, "ERROR: fseek failed on fixture: %s\n", path);
+    exit(1);
+  }
   long sz = ftell(f);
-  fseek(f, 0, SEEK_SET);
+  if (sz <= 0) {
+    fclose(f);
+    fprintf(stderr, "ERROR: empty or unreadable fixture: %s\n", path);
+    exit(1);
+  }
+  rewind(f);
   uint8_t* data = (uint8_t*)malloc((size_t)sz);
   assert(data != NULL);
   size_t rd = fread(data, 1, (size_t)sz, f);
   fclose(f);
   assert(rd == (size_t)sz);
+  *out_len = (size_t)sz;
+  return data;
+}
+
+static void test_jpeg_syncdc_fixture(const char* path, int expect_syncdc, int expected_mcu_blocks, int expect_sparse_ac) {
+  size_t sz = 0;
+  uint8_t* data = read_required_fixture(path, &sz);
 
   FpColor c_seq[16], c_par[16], c_sac[16];
   uint32_t n_seq = 0, n_par = 0, n_sac = 0;
   FpImageInfo i_seq, i_par, i_sac;
 
-  assert(fp_quantize_encoded(data, (size_t)sz, 16, FP_FLAG_DEFAULT_FAST, c_seq, &n_seq, &i_seq) == FP_OK);
-  assert(fp_quantize_encoded(data, (size_t)sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_PARALLEL_JPEG, c_par, &n_par, &i_par) == FP_OK);
-  assert(fp_quantize_encoded(data, (size_t)sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_SPARSE_AC, c_sac, &n_sac, &i_sac) == FP_OK);
+  assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST, c_seq, &n_seq, &i_seq) == FP_OK);
+  assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_PARALLEL_JPEG, c_par, &n_par, &i_par) == FP_OK);
+  assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_SPARSE_AC, c_sac, &n_sac, &i_sac) == FP_OK);
 
-  /* SyncDC-JPEG must produce bit-identical palette to sequential DC! */
+  FpSyncDcDiag diag;
+  assert(fp_syncdc_last_diag(&diag) == 1);
 #if !defined(FP_NO_PTHREADS) && !defined(_WIN32)
-  assert(i_par.format == FP_FMT_JPEG_SYNCDC);
+  if (expect_syncdc) {
+    assert(i_par.format == FP_FMT_JPEG_SYNCDC);
+    assert(diag.eligible == 1);
+    assert(diag.mcu_blocks == expected_mcu_blocks);
+  } else {
+    assert(i_par.format == FP_FMT_JPEG_DC);
+    assert(diag.eligible == 0);
+  }
+#else
+  (void)expect_syncdc;
+  (void)expected_mcu_blocks;
+  assert(i_par.format == FP_FMT_JPEG_DC);
 #endif
-  assert(n_seq == n_par);
-  assert(memcmp(c_seq, c_par, n_seq * sizeof(FpColor)) == 0);
-  /* SparseAC-DC must conserve exact pixel area width*height */
-  assert(i_sac.format == FP_FMT_JPEG_SPARSE_AC);
-  assert(i_sac.sampled_pixels == i_sac.width * i_sac.height);
 
-  printf("  [PASS] JPEG bit-exact SyncDC (%s: n=%u, memcmp==0) + SparseAC (px=%u==%ux%u)\n",
-         path, n_par, i_sac.sampled_pixels, i_sac.width, i_sac.height);
+  /* SyncDC-JPEG and fallback paths must be bit-identical to sequential T=1 */
+  assert(n_seq == n_par && n_seq > 0);
+  assert(memcmp(c_seq, c_par, n_seq * sizeof(FpColor)) == 0);
+
+  /* SparseAC-DC on 3-component color JPEGs must conserve exact pixel area width*height */
+  if (expect_sparse_ac) {
+    assert(i_sac.format == FP_FMT_JPEG_SPARSE_AC);
+    assert(i_sac.sampled_pixels == i_sac.width * i_sac.height);
+  } else {
+    assert(i_sac.format == FP_FMT_JPEG_DC);
+    assert(i_sac.sampled_pixels > 0);
+  }
+
+  printf("  [PASS] JPEG SyncDC/fallback (%s: fmt=%u, elig=%d, mcu=%d, n=%u, memcmp==0, SparseAC_px=%u)\n",
+         path, i_par.format, diag.eligible, diag.mcu_blocks, n_par, i_sac.sampled_pixels);
+  free(data);
+}
+
+static void test_jpeg_progressive_fixture(const char* path, int expect_fast_path) {
+  size_t sz = 0;
+  uint8_t* data = read_required_fixture(path, &sz);
+
+  FpColor out[16];
+  uint32_t cnt = 0;
+  FpImageInfo info;
+  assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST, out, &cnt, &info) == FP_OK);
+  assert(cnt > 0 && info.format == FP_FMT_JPEG_DC);
+
+  FpProgDiag pd;
+  assert(fp_jpeg_last_prog_diag(&pd) == 1);
+  assert(pd.is_progressive == 1);
+  assert(pd.fast_path_taken == expect_fast_path);
+  assert(pd.used_dc_grid == (expect_fast_path ? 0 : 1));
+  if (expect_fast_path) {
+    assert(pd.bytes_consumed < pd.bytes_total / 2);
+
+    /* FP_FLAG_FORCE_FULL_DECODE must reject SOF2 progressive DC-only shortcut cleanly */
+    FpColor out_full[16];
+    uint32_t cnt_full = 0;
+    FpImageInfo info_full;
+    int32_t rc_full = fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_FORCE_FULL_DECODE,
+                                          out_full, &cnt_full, &info_full);
+    assert(rc_full == FP_ERR_UNSUPPORTED_FMT);
+  }
+
+  printf("  [PASS] Progressive JPEG (%s: fast=%d, grid=%d, Al=%d, ns=%d, consumed=%zu/%zu B)\n",
+         path, pd.fast_path_taken, pd.used_dc_grid, pd.scan0_al, pd.scan0_ns,
+         pd.bytes_consumed, pd.bytes_total);
   free(data);
 }
 
 static void test_png_file(const char* path) {
-  FILE* f = fopen(path, "rb");
-  assert(f != NULL);
-  fseek(f, 0, SEEK_END);
-  long sz = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  uint8_t* data = (uint8_t*)malloc((size_t)sz);
-  assert(data != NULL);
-  assert(fread(data, 1, (size_t)sz, f) == (size_t)sz);
-  fclose(f);
+  size_t sz = 0;
+  uint8_t* data = read_required_fixture(path, &sz);
   FpColor out[16];
   uint32_t cnt = 0;
   FpImageInfo info;
-  assert(fp_quantize_encoded(data, (size_t)sz, 16, FP_FLAG_DEFAULT_FAST, out, &cnt, &info) == FP_OK);
+  assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST, out, &cnt, &info) == FP_OK);
   assert(info.format == FP_FMT_PNG && info.width == 64 && info.height == 64 && cnt >= 8);
   free(data);
   printf("  [PASS] PNG streaming zero-framebuffer decode (%ux%u, cnt=%u)\n", info.width, info.height, cnt);
@@ -213,8 +278,16 @@ int main(void) {
   test_raw_rgba_din99d_and_exact();
   test_ambil1_nv12_and_smoother();
   test_png_file("tests/fixtures/sample.png");
-  test_optional_jpeg_file("tests/fixtures/sample_nonrst.jpg");
-  test_optional_jpeg_file("/Users/raoufrahiche/.gemini/antigravity/scratch/fast_palette/research_lab/corpus/jpeg_base/s01_tokyo_4k_q75_420.jpg");
+  /* Baseline JPEGs: SyncDC eligible (4:2:0, 4:2:2, 4:4:4) + clean fallbacks (grayscale, DRI!=0) */
+  test_jpeg_syncdc_fixture("tests/fixtures/sample_nonrst.jpg", 1, 6, 1);
+  test_jpeg_syncdc_fixture("tests/fixtures/sample_422_nonrst.jpg", 1, 4, 1);
+  test_jpeg_syncdc_fixture("tests/fixtures/sample_444_nonrst.jpg", 1, 3, 1);
+  test_jpeg_syncdc_fixture("tests/fixtures/sample_gray_nonrst.jpg", 0, 0, 0);
+  test_jpeg_syncdc_fixture("tests/fixtures/sample_dri8.jpg", 0, 0, 0);
+  /* Progressive JPEGs: Scan-0 Al<=1 fast path + dc_grid fallbacks (Al=2, non-interleaved ns=1) */
+  test_jpeg_progressive_fixture("tests/fixtures/sample_prog_al1.jpg", 1);
+  test_jpeg_progressive_fixture("tests/fixtures/sample_prog_al2.jpg", 0);
+  test_jpeg_progressive_fixture("tests/fixtures/sample_prog_noninterleaved.jpg", 0);
   fp_jpeg_pool_shutdown();
   printf("ALL CORE TESTS PASSED!\n");
   return 0;

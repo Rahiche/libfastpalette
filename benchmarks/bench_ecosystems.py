@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """
-Cross-ecosystem end-to-end benchmark for libfastpalette on identical 4K JPEG inputs.
-Measures encoded_bytes -> DIN99d 16-color palette (both T=1 sequential DC and T=4 SyncDC-JPEG).
+Cross-binding latency smoke benchmark for libfastpalette on user-supplied JPEG inputs.
+Measures encoded_bytes -> DIN99d 16-color palette (both T=1 sequential DC and T=4 SyncDC-JPEG)
+across Python (ctypes), Node.js (N-API), Deno (dlopen), and Java 24 (Panama FFM).
+
+For the full auditable 5-ecosystem competitor shootout (matched-work C/C++ + product-pipeline
+Swift/Python/Node/Java with raw timing samples, dispersion, and CIEDE2000 RMSE), use:
+  python3 benchmarks/repro/run_competitors.py
 """
 import json
 import statistics

@@ -1223,6 +1223,14 @@ static int32_t decode_baseline_full_interleaved(
   return FP_OK;
 }
 
+static FpProgDiag g_fp_last_prog_diag;
+
+int fp_jpeg_last_prog_diag(FpProgDiag* out) {
+  if (!out) return 0;
+  *out = g_fp_last_prog_diag;
+  return 1;
+}
+
 static int32_t fp_decode_jpeg_common(
     const uint8_t* data,
     size_t len,
@@ -1230,6 +1238,8 @@ static int32_t fp_decode_jpeg_common(
     FpHist* hist,
     FpL1Hist* l1,
     FpImageInfo* info) {
+  memset(&g_fp_last_prog_diag, 0, sizeof(g_fp_last_prog_diag));
+  g_fp_last_prog_diag.bytes_total = len;
   if (!data || len < 4 || data[0] != 0xFFu || data[1] != 0xD8u) {
     return FP_ERR_UNSUPPORTED_FMT;
   }
@@ -1417,6 +1427,19 @@ static int32_t fp_decode_jpeg_common(
       int ah = seg[3 + ns * 2] >> 4;
       int al = seg[3 + ns * 2] & 0x0F;
 
+      if (d->is_progressive) {
+        g_fp_last_prog_diag.is_progressive = 1;
+        g_fp_last_prog_diag.num_comps = d->num_comps;
+        if (g_fp_last_prog_diag.scans_visited == 0) {
+          g_fp_last_prog_diag.scan0_ns = ns;
+          g_fp_last_prog_diag.scan0_ss = ss;
+          g_fp_last_prog_diag.scan0_se = se;
+          g_fp_last_prog_diag.scan0_ah = ah;
+          g_fp_last_prog_diag.scan0_al = al;
+        }
+        g_fp_last_prog_diag.scans_visited++;
+      }
+
       /* Case 1: Single-scan interleaved Baseline/Sequential JPEG (99% of baseline JPEGs) */
       if (!d->is_progressive && ns == d->num_comps) {
         JpegBits bits;
@@ -1444,7 +1467,9 @@ static int32_t fp_decode_jpeg_common(
       if (d->is_progressive && !used_grid && ss == 0 && se == 0 && ah == 0 && al <= 1 && ns == d->num_comps) {
         JpegBits bits;
         jbits_init(&bits, p, end);
+        g_fp_last_prog_diag.fast_path_taken = 1;
         status = decode_progressive_dc_direct(d, &bits, scan_comp_idx, al, hist, l1, is_rgb_ids);
+        g_fp_last_prog_diag.bytes_consumed = (size_t)(bits.ptr - data);
         break;
       }
       if (d->is_progressive && ss > 0) {
@@ -1455,9 +1480,11 @@ static int32_t fp_decode_jpeg_common(
         }
         if (all_ready) {
           /* Early exit! Skip all remaining progressive AC scan bytes completely! */
+          g_fp_last_prog_diag.bytes_consumed = (size_t)(p - data);
           break;
         }
         p = fast_skip_scan_to_marker(p, end);
+        g_fp_last_prog_diag.bytes_consumed = (size_t)(p - data);
         continue;
       }
 
@@ -1570,6 +1597,10 @@ static int32_t fp_decode_jpeg_common(
       }
 
       /* Early exit once all components have exact DC (Al == 0) */
+      if (d->is_progressive) {
+        g_fp_last_prog_diag.used_dc_grid = 1;
+        g_fp_last_prog_diag.bytes_consumed = (size_t)(p - data);
+      }
       int all_ready = 1;
       for (int c = 0; c < d->num_comps; ++c) {
         if (!dc_has_first[c] || dc_al[c] > 0) { all_ready = 0; break; }

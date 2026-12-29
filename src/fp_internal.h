@@ -330,4 +330,41 @@ int32_t fp_quantize_oklab_pca_hist(
     uint32_t* out_count,
     FpImageInfo* out_info);
 
+/* Internal audit diagnostics (used by benchmarks/repro/audit_syncdc.c & audit_progressive.c) */
+typedef struct {
+  int      eligible;          /* 1 if SyncDC ran, 0 if rejected to sequential fallback */
+  int      reject_code;       /* 0=ok, 1=bad_hdr, 2=progressive, 3=dri, 4=not_3comp, 5=small_dim, 6=small_scan, 7=other */
+  int      threads;
+  int      mcu_blocks;        /* 6=4:2:0, 4=4:2:2, 3=4:4:4 */
+  uint32_t width;
+  uint32_t height;
+  size_t   scan_bytes;
+  int      num_cuts;          /* threads - 1 interior seams */
+  size_t   cut_offset[8];     /* byte offset from start of entropy scan */
+  int      picked_phase[8];   /* phase chosen by sdc_pick_phase for slice k */
+  int      n_head_ck[8];      /* checkpoints recorded by slice k */
+  int      blind_lock[8];     /* 1 if slice k-1 matched slice k checkpoint before fallback */
+  int      matched_ci[8];     /* matched checkpoint index (-1 if fallback) */
+  int      fallback_used[8];  /* 1 if continuation fallback ran across cut k */
+  int      fallback_rejoin[8];/* 1 if fallback rejoined slice k+1 */
+} FpSyncDcDiag;
+
+typedef struct {
+  int      is_progressive;
+  int      fast_path_taken;   /* 1 if decode_progressive_dc_direct ran */
+  int      used_dc_grid;      /* 1 if multi-scan dc_grid fallback ran */
+  int      num_comps;
+  int      scan0_ns;
+  int      scan0_ss;
+  int      scan0_se;
+  int      scan0_ah;
+  int      scan0_al;
+  int      scans_visited;
+  size_t   bytes_total;
+  size_t   bytes_consumed;    /* furthest byte offset read in input buffer */
+} FpProgDiag;
+
+int fp_syncdc_last_diag(FpSyncDcDiag* out);
+int fp_jpeg_last_prog_diag(FpProgDiag* out);
+
 #endif /* FP_INTERNAL_H */

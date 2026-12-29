@@ -8,6 +8,13 @@
 
 #if defined(_WIN32) || defined(FP_NO_PTHREADS)
 
+int fp_syncdc_last_diag(FpSyncDcDiag* out) {
+  if (!out) return 0;
+  memset(out, 0, sizeof(*out));
+  out->reject_code = 7;
+  return 1;
+}
+
 FP_EXPORT void fp_jpeg_pool_shutdown(void) {}
 
 int32_t fp_decode_jpeg_syncdc_to_hist(
@@ -508,6 +515,16 @@ static SdcPool g_sdc_pool = {
   .cv = PTHREAD_COND_INITIALIZER,
 };
 
+static FpSyncDcDiag g_sdc_last_diag;
+
+int fp_syncdc_last_diag(FpSyncDcDiag* out) {
+  if (!out) return 0;
+  pthread_mutex_lock(&g_sdc_pool.api_mu);
+  *out = g_sdc_last_diag;
+  pthread_mutex_unlock(&g_sdc_pool.api_mu);
+  return 1;
+}
+
 static inline void sdc_cpu_pause(void) {
 #if defined(__aarch64__) || defined(__arm64__)
   __asm__ volatile("yield" ::: "memory");
@@ -813,10 +830,11 @@ FP_EXPORT void fp_jpeg_pool_shutdown(void) {
 }
 
 static const uint8_t* sdc_parse_header(
-    const uint8_t* data, size_t len, SdcDec* d, const uint8_t** out_se, int* out_rgb_ids) {
+    const uint8_t* data, size_t len, SdcDec* d, const uint8_t** out_se, int* out_rgb_ids, int* out_reject) {
   memset(d, 0, sizeof(*d));
   d->adobe_transform = -1;
   *out_rgb_ids = 0;
+  if (out_reject) *out_reject = 1;
   if (len < 4 || data[0] != 0xFFu || data[1] != 0xD8u) return NULL;
   const uint8_t* p = data + 2;
   const uint8_t* end = data + len;
@@ -867,8 +885,9 @@ static const uint8_t* sdc_parse_header(
       d->height = ((uint32_t)sp[1] << 8) | sp[2];
       d->width  = ((uint32_t)sp[3] << 8) | sp[4];
       d->num_comps = sp[5];
-      if (d->num_comps != 3 || d->width < 256u || d->height < 256u ||
-          sl < (size_t)(6 + d->num_comps * 3)) return NULL;
+      if (d->num_comps != 3) { if (out_reject) *out_reject = 4; return NULL; }
+      if (d->width < 256u || d->height < 256u) { if (out_reject) *out_reject = 5; return NULL; }
+      if (sl < (size_t)(6 + d->num_comps * 3)) return NULL;
       d->max_h = 1; d->max_v = 1;
       for (int c = 0; c < d->num_comps; ++c) {
         d->comps[c].id = sp[6 + c * 3];
@@ -888,10 +907,12 @@ static const uint8_t* sdc_parse_header(
       d->mcu_h = (int)((d->height + (uint32_t)(d->max_v * 8) - 1u) / (uint32_t)(d->max_v * 8));
       sof_seen = 1;
     } else if (m == 0xC2u) {
+      if (out_reject) *out_reject = 2;
       return NULL; /* Progressive handled by fast early-exit DC scan in fp_jpeg.c */
     } else if (m == 0xDAu) {
-      if (!sof_seen || d->restart_interval != 0) return NULL;
-      if (sl < 1 || sp[0] != 3 || sl < (size_t)(1 + sp[0] * 2 + 3)) return NULL;
+      if (!sof_seen) return NULL;
+      if (d->restart_interval != 0) { if (out_reject) *out_reject = 3; return NULL; }
+      if (sl < 1 || sp[0] != 3 || sl < (size_t)(1 + sp[0] * 2 + 3)) { if (out_reject) *out_reject = 7; return NULL; }
       for (int i = 0; i < 3; ++i) {
         int found = 0;
         for (int c = 0; c < 3; ++c) {
@@ -910,6 +931,7 @@ static const uint8_t* sdc_parse_header(
             !d->ac_huff[d->comps[c].ac_id].valid) return NULL;
       }
       *out_se = sdc_skip_scan_to_marker(p, end);
+      if (out_reject) *out_reject = 0;
       return p;
     }
   }
@@ -925,10 +947,30 @@ static int32_t sdc_decode_common(
   SdcDec* dec = (SdcDec*)malloc(sizeof(SdcDec));
   if (!dec) return FP_ERR_ALLOC;
 
+  FpSyncDcDiag diag;
+  memset(&diag, 0, sizeof(diag));
+  diag.threads = SYNCDC_THREADS;
+
   const uint8_t* se = NULL;
   int is_rgb_ids = 0;
-  const uint8_t* ss = sdc_parse_header(data, len, dec, &se, &is_rgb_ids);
-  if (!ss || !se || (size_t)(se - ss) < (size_t)(SYNCDC_THREADS * (SYNCDC_BURN_B + 2048))) {
+  int reject_code = 1;
+  const uint8_t* ss = sdc_parse_header(data, len, dec, &se, &is_rgb_ids, &reject_code);
+  diag.width = dec->width;
+  diag.height = dec->height;
+  if (!ss || !se) {
+    diag.reject_code = reject_code;
+    pthread_mutex_lock(&g_sdc_pool.api_mu);
+    g_sdc_last_diag = diag;
+    pthread_mutex_unlock(&g_sdc_pool.api_mu);
+    free(dec);
+    return FP_ERR_UNSUPPORTED_FMT;
+  }
+  diag.scan_bytes = (size_t)(se - ss);
+  if (diag.scan_bytes < (size_t)(SYNCDC_THREADS * (SYNCDC_BURN_B + 2048))) {
+    diag.reject_code = 6;
+    pthread_mutex_lock(&g_sdc_pool.api_mu);
+    g_sdc_last_diag = diag;
+    pthread_mutex_unlock(&g_sdc_pool.api_mu);
     free(dec);
     return FP_ERR_UNSUPPORTED_FMT;
   }
@@ -992,6 +1034,21 @@ static int32_t sdc_decode_common(
   }
 
   /* Stitch all slices k=0..T-1 with exact continuation fallback */
+  diag.eligible = 1;
+  diag.reject_code = 0;
+  diag.mcu_blocks = mm.nb;
+  diag.num_cuts = SYNCDC_THREADS - 1;
+  for (int k = 1; k < SYNCDC_THREADS; ++k) {
+    int ci = k - 1;
+    diag.cut_offset[ci] = (size_t)(bounds[k] - ss);
+    diag.picked_phase[ci] = g_sdc_pool.sl[k].phase;
+    diag.n_head_ck[ci] = g_sdc_pool.sl[k].n_head;
+    diag.matched_ci[ci] = g_sdc_pool.sl[k - 1].matched_next_ci;
+    diag.blind_lock[ci] = (g_sdc_pool.sl[k - 1].matched_next_ci >= 0) ? 1 : 0;
+    diag.fallback_used[ci] = diag.blind_lock[ci] ? 0 : 1;
+    diag.fallback_rejoin[ci] = 0;
+  }
+
   int oidx = 0;
   int16_t bpred[4] = {0, 0, 0, 0};
   int c0 = g_sdc_pool.sl[0].cnt;
@@ -1044,6 +1101,7 @@ static int32_t sdc_decode_common(
           for (int ci = 0; ci < g_sdc_pool.sl[k + 1].n_head; ++ci) {
             if (sdc_ck_eq(cur, g_sdc_pool.sl[k + 1].head_ck[ci])) {
               g_sdc_pool.sl[k].matched_next_ci = ci;
+              diag.fallback_rejoin[k - 1] = 1;
               goto next_slice;
             }
           }
@@ -1052,6 +1110,7 @@ static int32_t sdc_decode_common(
 next_slice:;
     }
   }
+  g_sdc_last_diag = diag;
 
   if (want_l1) {
     int ok = (oidx >= total_blks) ? 1 : 0;
