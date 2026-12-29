@@ -25,7 +25,7 @@ extern "C" {
 /* Quantization & decoding flags */
 #define FP_FLAG_NONE                   0u
 #define FP_FLAG_IGNORE_TRANSPARENT     (1u << 0) /* Skip pixels with alpha < 128 */
-#define FP_FLAG_FORCE_FULL_DECODE      (1u << 1) /* Force full IDCT on JPEG instead of DC-only */
+#define FP_FLAG_FORCE_FULL_DECODE      (1u << 1) /* Full baseline JPEG IDCT or dense PNG sampling */
 #define FP_FLAG_WU_ONLY                (1u << 2) /* Skip k-means polish */
 #define FP_FLAG_USE_LLOYD              (1u << 3) /* Disable Jancey over-relaxation */
 #define FP_FLAG_L1_PCA                 (1u << 4) /* 64 KiB L1 AoS SIMD lattice + Oblique PCA split */
@@ -33,6 +33,9 @@ extern "C" {
 #define FP_FLAG_DIN99D                 (1u << 5) /* Cluster in DIN99d perceptual space (Cui 2002) */
 #define FP_FLAG_PARALLEL_JPEG          (1u << 6) /* SyncDC-JPEG bit-exact parallel non-RST Baseline DC */
 #define FP_FLAG_SPARSE_AC              (1u << 7) /* SparseAC-DC selective IDCT for micro-accents (cap=32) */
+
+#define FP_FLAG_REFINE_PROGRESSIVE_DC  (1u << 8) /* Read available DC refinements instead of stopping at Al=1 */
+#define FP_FLAG_DENSE_PNG              (1u << 9) /* Sample every PNG pixel up to 16 MP, leaving JPEG unchanged */
 
 /* Recommended high-accuracy + L1-speed preset */
 #define FP_FLAG_DEFAULT_FAST           (FP_FLAG_L1_PCA | FP_FLAG_DIN99D)

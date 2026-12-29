@@ -330,10 +330,20 @@ int32_t fp_quantize_oklab_pca_hist(
     uint32_t* out_count,
     FpImageInfo* out_info);
 
-/* Internal audit diagnostics (used by benchmarks/repro/audit_syncdc.c & audit_progressive.c) */
+/* Audit results belong to the calling thread. In particular, a progressive
+ * fallback must not queue behind an unrelated SyncDC job to publish them. */
+#if defined(_MSC_VER)
+#  define FP_THREAD_LOCAL __declspec(thread)
+#elif defined(__GNUC__) || defined(__clang__)
+#  define FP_THREAD_LOCAL __thread
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define FP_THREAD_LOCAL _Thread_local
+#else
+#  define FP_THREAD_LOCAL /* single-threaded C99 targets */
+#endif
 typedef struct {
   int      eligible;          /* 1 if SyncDC ran, 0 if rejected to sequential fallback */
-  int      reject_code;       /* 0=ok, 1=bad_hdr, 2=progressive, 3=dri, 4=not_3comp, 5=small_dim, 6=small_scan, 7=other */
+  int      reject_code;       /* 0=ok, 1=bad_hdr, 2=progressive, 3=dri, 4=not_3comp, 5=small_dim, 6=small_scan, 7=other, 8=low_cpu */
   int      threads;
   int      mcu_blocks;        /* 6=4:2:0, 4=4:2:2, 3=4:4:4 */
   uint32_t width;

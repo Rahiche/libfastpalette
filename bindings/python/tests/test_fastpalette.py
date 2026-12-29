@@ -13,7 +13,16 @@ def main() -> None:
     seq = fp.extract_encoded(data, 16, space="din99d", parallel_jpeg=False)
     par = fp.extract_encoded(data, 16, space="din99d", parallel_jpeg=True)
     assert seq.colors == par.colors, "SyncDC-JPEG must be bit-identical to sequential!"
-    assert par.format == 7
+    assert par.format in (1, 7)  # sequential fallback on low-core hosts
+    al1 = (fixture.parent / "sample_prog_al1.jpg").read_bytes()
+    al2 = (fixture.parent / "sample_prog_al2.jpg").read_bytes()
+    refined = fp.extract_encoded(al1, refine_progressive_dc=True)
+    assert refined.colors == fp.extract_encoded(al2).colors
+    assert refined.colors != fp.extract_encoded(al1).colors
+
+    png = (fixture.parent / "grid_rgba.png").read_bytes()
+    assert fp.extract_encoded(png).sampled_pixels == 1024 * 512 // 4
+    assert fp.extract_encoded(png, dense_png=True).sampled_pixels == 1024 * 512
 
     sac = fp.extract_encoded(data, 16, space="din99d", sparse_ac=True)
     assert sac.format == 8

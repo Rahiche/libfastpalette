@@ -547,11 +547,22 @@ static inline void png_emit_rgb(PngRowSink* p, uint8_t r, uint8_t g, uint8_t b) 
 }
 
 static void png_accumulate_row(PngRowSink* p) {
-  uint32_t stride = p->sample_stride;
-  if (stride > 1u && (p->pass_y % stride) != 0u) return;
-
   const uint8_t* row = p->cur_row;
   uint32_t w = p->pass_w;
+  uint32_t stride = p->sample_stride;
+  uint32_t x0 = 0;
+  if (stride > 1u) {
+    /* A fixed grid samples the same phase of repeating artwork. Take one
+     * pixel per full stride x stride tile, using a different column of tiles
+     * on each row. Cycle through all pixel phases over stride² rows. */
+    uint32_t lane = p->pass_y % stride;
+    uint32_t band = p->pass_y / stride;
+    uint32_t cycle = band / stride;
+    uint32_t tile = (lane + cycle) % stride;
+    uint32_t phase = (band + lane + cycle / stride) % stride;
+    x0 = tile * stride + phase;
+    stride *= stride;
+  }
   int ignore_alpha = (p->flags & FP_FLAG_IGNORE_TRANSPARENT) ? 1 : 0;
   FpL1Hist* l1 = p->l1;
   FpHist* h = p->hist;
@@ -561,22 +572,22 @@ static void png_accumulate_row(PngRowSink* p) {
     size_t end_b = (size_t)w * 4u;
     if (l1) {
       if (ignore_alpha) {
-        for (size_t off = 0; off < end_b; off += step_b) {
+        for (size_t off = (size_t)x0 * 4u; off < end_b; off += step_b) {
           if (row[off + 3] < 128u) continue;
           fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
         }
       } else {
-        for (size_t off = 0; off < end_b; off += step_b) {
+        for (size_t off = (size_t)x0 * 4u; off < end_b; off += step_b) {
           fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
         }
       }
     } else if (ignore_alpha) {
-      for (size_t off = 0; off < end_b; off += step_b) {
+      for (size_t off = (size_t)x0 * 4u; off < end_b; off += step_b) {
         if (row[off + 3] < 128u) continue;
         fp_hist_add_rgb(h, row[off], row[off + 1], row[off + 2]);
       }
     } else {
-      for (size_t off = 0; off < end_b; off += step_b) {
+      for (size_t off = (size_t)x0 * 4u; off < end_b; off += step_b) {
         fp_hist_add_rgb(h, row[off], row[off + 1], row[off + 2]);
       }
     }
@@ -586,56 +597,56 @@ static void png_accumulate_row(PngRowSink* p) {
     if (l1) {
       if (ignore_alpha && p->has_trns) {
         uint8_t tr = (uint8_t)p->trns_r, tg = (uint8_t)p->trns_g, tb = (uint8_t)p->trns_b;
-        for (size_t off = 0; off < end_b; off += step_b) {
+        for (size_t off = (size_t)x0 * 3u; off < end_b; off += step_b) {
           if (row[off] == tr && row[off + 1] == tg && row[off + 2] == tb) continue;
           fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
         }
       } else {
-        for (size_t off = 0; off < end_b; off += step_b) {
+        for (size_t off = (size_t)x0 * 3u; off < end_b; off += step_b) {
           fp_l1_add_rgb(l1, row[off], row[off + 1], row[off + 2]);
         }
       }
     } else if (ignore_alpha && p->has_trns) {
       uint8_t tr = (uint8_t)p->trns_r, tg = (uint8_t)p->trns_g, tb = (uint8_t)p->trns_b;
-      for (size_t off = 0; off < end_b; off += step_b) {
+      for (size_t off = (size_t)x0 * 3u; off < end_b; off += step_b) {
         if (row[off] == tr && row[off + 1] == tg && row[off + 2] == tb) continue;
         fp_hist_add_rgb(h, row[off], row[off + 1], row[off + 2]);
       }
     } else {
-      for (size_t off = 0; off < end_b; off += step_b) {
+      for (size_t off = (size_t)x0 * 3u; off < end_b; off += step_b) {
         fp_hist_add_rgb(h, row[off], row[off + 1], row[off + 2]);
       }
     }
   } else if (p->color_type == 3) {
     if (p->bit_depth == 8) {
-      for (uint32_t x = 0; x < w; x += stride) p->plte_counts[row[x]]++;
+      for (uint32_t x = x0; x < w; x += stride) p->plte_counts[row[x]]++;
     } else if (p->bit_depth == 4) {
-      for (uint32_t x = 0; x < w; ++x) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t b = row[x >> 1];
         uint8_t idx = (x & 1u) ? (b & 0x0Fu) : (b >> 4);
         p->plte_counts[idx]++;
       }
     } else if (p->bit_depth == 2) {
-      for (uint32_t x = 0; x < w; ++x) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t b = row[x >> 2];
         uint8_t idx = (b >> (6 - 2 * (x & 3u))) & 3u;
         p->plte_counts[idx]++;
       }
     } else if (p->bit_depth == 1) {
-      for (uint32_t x = 0; x < w; ++x) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t idx = (row[x >> 3] >> (7 - (x & 7u))) & 1u;
         p->plte_counts[idx]++;
       }
     }
   } else if (p->color_type == 0) {
     if (p->bit_depth == 8) {
-      for (uint32_t x = 0; x < w; x += stride) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t v = row[x];
         if (ignore_alpha && p->has_trns && v == (uint8_t)p->trns_r) continue;
         png_emit_rgb(p, v, v, v);
       }
     } else if (p->bit_depth == 16) {
-      for (uint32_t x = 0; x < w; x += stride) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint16_t v16 = (uint16_t)((row[x * 2] << 8) | row[x * 2 + 1]);
         if (ignore_alpha && p->has_trns && v16 == p->trns_r) continue;
         uint8_t v = (uint8_t)(v16 >> 8);
@@ -645,7 +656,7 @@ static void png_accumulate_row(PngRowSink* p) {
       int mask = (1 << p->bit_depth) - 1;
       int scale = 255 / mask;
       int ppb = 8 / p->bit_depth;
-      for (uint32_t x = 0; x < w; ++x) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t b = row[x / (uint32_t)ppb];
         int shift = 8 - p->bit_depth * (int)(x % (uint32_t)ppb + 1u);
         uint8_t raw = (uint8_t)((b >> shift) & mask);
@@ -656,14 +667,14 @@ static void png_accumulate_row(PngRowSink* p) {
     }
   } else if (p->color_type == 4) {
     if (p->bit_depth == 8) {
-      for (uint32_t x = 0; x < w; x += stride) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t v = row[x * 2];
         uint8_t a = row[x * 2 + 1];
         if (ignore_alpha && a < 128u) continue;
         png_emit_rgb(p, v, v, v);
       }
     } else if (p->bit_depth == 16) {
-      for (uint32_t x = 0; x < w; x += stride) {
+      for (uint32_t x = x0; x < w; x += stride) {
         uint8_t v = row[x * 4];
         uint8_t a = row[x * 4 + 2];
         if (ignore_alpha && a < 128u) continue;
@@ -671,7 +682,7 @@ static void png_accumulate_row(PngRowSink* p) {
       }
     }
   } else if (p->color_type == 2 && p->bit_depth == 16) {
-    for (uint32_t x = 0; x < w; x += stride) {
+    for (uint32_t x = x0; x < w; x += stride) {
       const uint8_t* px = row + (size_t)x * 6u;
       if (ignore_alpha && p->has_trns) {
         uint16_t r16 = (uint16_t)((px[0] << 8) | px[1]);
@@ -682,7 +693,7 @@ static void png_accumulate_row(PngRowSink* p) {
       png_emit_rgb(p, px[0], px[2], px[4]);
     }
   } else if (p->color_type == 6 && p->bit_depth == 16) {
-    for (uint32_t x = 0; x < w; x += stride) {
+    for (uint32_t x = x0; x < w; x += stride) {
       const uint8_t* px = row + (size_t)x * 8u;
       if (ignore_alpha && px[6] < 128u) continue;
       png_emit_rgb(p, px[0], px[2], px[4]);
@@ -1056,10 +1067,13 @@ static int32_t fp_decode_png_common(
     goto cleanup;
   }
 
-  /* Smart histogram sampling stride on large PNGs (> 512x512):
-   * 1080p -> stride 2 (~518k pixels), 4K -> stride 4 (~518k pixels, 41x more than Flutter's 112x112!) */
+  /* Sampling limits histogram work. Indexed images need only a counter
+   * update per pixel, so retain their palette populations up to 16 MP. */
   uint64_t total_px = (uint64_t)sink->width * (uint64_t)sink->height;
-  if ((flags & FP_FLAG_FORCE_FULL_DECODE) || total_px <= 262144ULL || sink->interlace != 0) {
+  /* At stride 4, 256 MP already gives 16M samples. Keep 8-bit channel
+   * sums within uint32_t even if every sample falls in a single bin. */
+  if (total_px > 16ULL * 16000000ULL || (flags & (FP_FLAG_FORCE_FULL_DECODE | FP_FLAG_DENSE_PNG)) ||
+      total_px <= 262144ULL || sink->interlace != 0 || sink->color_type == 3) {
     sink->sample_stride = (total_px > 16000000ULL) ? (uint32_t)(1ULL + total_px / 16000000ULL) : 1u;
   } else if (total_px <= 2200000ULL) {
     sink->sample_stride = 2u;

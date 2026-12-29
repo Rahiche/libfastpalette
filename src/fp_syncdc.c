@@ -40,7 +40,6 @@ int32_t fp_decode_jpeg_syncdc_to_l1(
 #else
 
 #include <pthread.h>
-#include <sched.h>
 #include <unistd.h>
 
 /*
@@ -486,12 +485,14 @@ typedef struct {
 typedef struct {
   int             initialized;
   int             quit;
-  int             job_gen;
+  unsigned        job_gen;
   pthread_mutex_t api_mu;
   pthread_mutex_t mu;
   pthread_cond_t  cv;
+  pthread_cond_t  barrier;
+  pthread_cond_t  complete;
   int             bar_cnt;
-  int             bar_gen;
+  unsigned        bar_gen;
   int             done_cnt;
   int             want_l1;
   int             emit_ok;
@@ -501,10 +502,8 @@ typedef struct {
   SdcMcuMap       emit_mm;
   int16_t*        dc_out;
   int             dc_out_alloc;
-  FpL1Bin*        l1_bins[SYNCDC_THREADS];
-  uint32_t        l1_total[SYNCDC_THREADS];
-  uint32_t        l1_chroma[SYNCDC_THREADS];
-  uint32_t        l1_gray[SYNCDC_THREADS][256];
+  FpL1Hist*       local[SYNCDC_THREADS];
+  uint32_t        exact_limit;
   SdcSlice        sl[SYNCDC_THREADS];
   pthread_t       th[SYNCDC_THREADS];
 } SdcPool;
@@ -516,32 +515,16 @@ static SdcPool g_sdc_pool = {
   .api_mu = PTHREAD_MUTEX_INITIALIZER,
   .mu = PTHREAD_MUTEX_INITIALIZER,
   .cv = PTHREAD_COND_INITIALIZER,
+  .barrier = PTHREAD_COND_INITIALIZER,
+  .complete = PTHREAD_COND_INITIALIZER,
 };
 
-static FpSyncDcDiag g_sdc_last_diag;
+static FP_THREAD_LOCAL FpSyncDcDiag g_sdc_last_diag;
 
 int fp_syncdc_last_diag(FpSyncDcDiag* out) {
   if (!out) return 0;
-  pthread_mutex_lock(&g_sdc_pool.api_mu);
   *out = g_sdc_last_diag;
-  pthread_mutex_unlock(&g_sdc_pool.api_mu);
   return 1;
-}
-
-static inline void sdc_cpu_pause(void) {
-#if defined(__aarch64__) || defined(__arm64__)
-  __asm__ volatile("yield" ::: "memory");
-#elif defined(__x86_64__)
-  __asm__ volatile("pause" ::: "memory");
-#endif
-}
-
-static inline void sdc_spin_wait(uint32_t* spins) {
-  if (++(*spins) < 1024u) {
-    sdc_cpu_pause();
-  } else {
-    sched_yield();
-  }
 }
 
 static int sdc_online_cpus(void) {
@@ -558,15 +541,32 @@ static int sdc_online_cpus(void) {
   return v;
 }
 
+/* Sleep between phases so waiting workers leave CPU time for the caller
+ * during serial stitching. A generation distinguishes consecutive barriers. */
 static void sdc_pool_barrier(SdcPool* p) {
-  int g = __atomic_load_n(&p->bar_gen, __ATOMIC_ACQUIRE);
-  if (__atomic_add_fetch(&p->bar_cnt, 1, __ATOMIC_ACQ_REL) == SYNCDC_THREADS) {
-    __atomic_store_n(&p->bar_cnt, 0, __ATOMIC_RELEASE);
-    __atomic_add_fetch(&p->bar_gen, 1, __ATOMIC_ACQ_REL);
+  pthread_mutex_lock(&p->mu);
+  unsigned gen = p->bar_gen;
+  if (++p->bar_cnt == SYNCDC_THREADS) {
+    p->bar_cnt = 0;
+    ++p->bar_gen;
+    pthread_cond_broadcast(&p->barrier);
   } else {
-    uint32_t spins = 0u;
-    while (__atomic_load_n(&p->bar_gen, __ATOMIC_ACQUIRE) == g) sdc_spin_wait(&spins);
+    while (p->bar_gen == gen) pthread_cond_wait(&p->barrier, &p->mu);
   }
+  pthread_mutex_unlock(&p->mu);
+}
+
+static void sdc_worker_done(SdcPool* p) {
+  pthread_mutex_lock(&p->mu);
+  if (++p->done_cnt == SYNCDC_THREADS - 1) pthread_cond_signal(&p->complete);
+  pthread_mutex_unlock(&p->mu);
+}
+
+static void sdc_wait_workers(SdcPool* p) {
+  pthread_mutex_lock(&p->mu);
+  while (p->done_cnt < SYNCDC_THREADS - 1) pthread_cond_wait(&p->complete, &p->mu);
+  p->done_cnt = 0;
+  pthread_mutex_unlock(&p->mu);
 }
 
 static void sdc_run_slice(SdcPool* p, int tid) {
@@ -640,33 +640,11 @@ done_slice:
   memcpy(w->end_pred, pred, sizeof(pred));
 }
 
-static inline void sdc_l1_add_local(
-    FpL1Bin* bins, uint8_t r, uint8_t g, uint8_t b,
-    uint32_t* total, uint32_t* chroma_diff, uint32_t gray[256]) {
-  uint32_t idx = (((uint32_t)r >> 4) << 8) | (((uint32_t)g >> 4) << 4) | ((uint32_t)b >> 4);
-#if defined(FP_INTERNAL_NEON)
-  uint32x4_t cur = vld1q_u32(&bins[idx].w);
-  uint32x4_t add = {1u, (uint32_t)r, (uint32_t)g, (uint32_t)b};
-  vst1q_u32(&bins[idx].w, vaddq_u32(cur, add));
-#else
-  bins[idx].w += 1u;
-  bins[idx].r += (uint32_t)r;
-  bins[idx].g += (uint32_t)g;
-  bins[idx].b += (uint32_t)b;
-#endif
-  (*total)++;
-  *chroma_diff |= (uint32_t)((r ^ g) | (g ^ b));
-  if (*chroma_diff == 0u) gray[r]++;
-}
-
 static void sdc_emit_l1_chunk(SdcPool* p, int tid) {
   const SdcDec* dec = p->emit_dec;
   const SdcMcuMap* mm = &p->emit_mm;
-  FpL1Bin* bins = p->l1_bins[tid];
-  memset(bins, 0, 4096u * sizeof(FpL1Bin));
-  memset(p->l1_gray[tid], 0, 256u * sizeof(uint32_t));
-  uint32_t total = 0u, chroma_diff = 0u;
-  uint32_t* gray = p->l1_gray[tid];
+  FpL1Hist* local = p->local[tid];
+  fp_l1_init(local, p->exact_limit);
 
   int my0 = (dec->mcu_h * tid) / SYNCDC_THREADS;
   int my1 = (dec->mcu_h * (tid + 1)) / SYNCDC_THREADS;
@@ -699,21 +677,17 @@ static void sdc_emit_l1_chunk(SdcPool* p, int tid) {
 
         int col1_ok = ((uint32_t)(base_px + 8) < dec->width);
         int yv0 = sdc_clamp_u8(y0);
-        sdc_l1_add_local(bins, sdc_clamp_u8(yv0 + dr), sdc_clamp_u8(yv0 - dg), sdc_clamp_u8(yv0 + db),
-                         &total, &chroma_diff, gray);
+        fp_l1_add_rgb(local, sdc_clamp_u8(yv0 + dr), sdc_clamp_u8(yv0 - dg), sdc_clamp_u8(yv0 + db));
         if (col1_ok) {
           int yv1 = sdc_clamp_u8(y1);
-          sdc_l1_add_local(bins, sdc_clamp_u8(yv1 + dr), sdc_clamp_u8(yv1 - dg), sdc_clamp_u8(yv1 + db),
-                           &total, &chroma_diff, gray);
+          fp_l1_add_rgb(local, sdc_clamp_u8(yv1 + dr), sdc_clamp_u8(yv1 - dg), sdc_clamp_u8(yv1 + db));
         }
         if (row1_ok) {
           int yv2 = sdc_clamp_u8(y2);
-          sdc_l1_add_local(bins, sdc_clamp_u8(yv2 + dr), sdc_clamp_u8(yv2 - dg), sdc_clamp_u8(yv2 + db),
-                           &total, &chroma_diff, gray);
+          fp_l1_add_rgb(local, sdc_clamp_u8(yv2 + dr), sdc_clamp_u8(yv2 - dg), sdc_clamp_u8(yv2 + db));
           if (col1_ok) {
             int yv3 = sdc_clamp_u8(y3);
-            sdc_l1_add_local(bins, sdc_clamp_u8(yv3 + dr), sdc_clamp_u8(yv3 - dg), sdc_clamp_u8(yv3 + db),
-                             &total, &chroma_diff, gray);
+            fp_l1_add_rgb(local, sdc_clamp_u8(yv3 + dr), sdc_clamp_u8(yv3 - dg), sdc_clamp_u8(yv3 + db));
           }
         }
       }
@@ -748,14 +722,12 @@ static void sdc_emit_l1_chunk(SdcPool* p, int tid) {
               g8 = sdc_clamp_u8(yv - ((22554 * cb + 46802 * cr + 32768) >> 16));
               b8 = sdc_clamp_u8(yv + ((116130 * cb + 32768) >> 16));
             }
-            sdc_l1_add_local(bins, r8, g8, b8, &total, &chroma_diff, gray);
+            fp_l1_add_rgb(local, r8, g8, b8);
           }
         }
       }
     }
   }
-  p->l1_total[tid] = total;
-  p->l1_chroma[tid] = chroma_diff;
 }
 
 typedef struct { SdcPool* p; int tid; } SdcWorkerArg;
@@ -765,7 +737,7 @@ static void* sdc_worker_loop(void* arg) {
   SdcPool* p = wa->p;
   int tid = wa->tid;
   free(wa);
-  int my_gen = 0;
+  unsigned my_gen = 0;
   for (;;) {
     pthread_mutex_lock(&p->mu);
     while (!p->quit && p->job_gen == my_gen) {
@@ -776,15 +748,37 @@ static void* sdc_worker_loop(void* arg) {
     pthread_mutex_unlock(&p->mu);
     if (q) return NULL;
     sdc_run_slice(p, tid);
-    __atomic_add_fetch(&p->done_cnt, 1, __ATOMIC_ACQ_REL);
-    if (p->want_l1) {
+    /* The caller can start a new job immediately after a non-L1 completion. */
+    int want_l1 = p->want_l1;
+    sdc_worker_done(p);
+    if (want_l1) {
       sdc_pool_barrier(p);
       if (p->emit_ok) {
         sdc_emit_l1_chunk(p, tid);
       }
-      __atomic_add_fetch(&p->done_cnt, 1, __ATOMIC_ACQ_REL);
+      sdc_worker_done(p);
     }
   }
+}
+
+/* Called under api_mu for both normal shutdown and partial startup. */
+static void sdc_pool_release(SdcPool* p, int workers) {
+  pthread_mutex_lock(&p->mu);
+  p->quit = 1;
+  pthread_cond_broadcast(&p->cv);
+  pthread_mutex_unlock(&p->mu);
+  for (int k = 1; k <= workers; ++k) pthread_join(p->th[k], NULL);
+  for (int k = 0; k < SYNCDC_THREADS; ++k) {
+    free(p->sl[k].dc);
+    p->sl[k].dc = NULL;
+    p->sl[k].dc_alloc = 0;
+    free(p->local[k]);
+    p->local[k] = NULL;
+  }
+  free(p->dc_out);
+  p->dc_out = NULL;
+  p->dc_out_alloc = 0;
+  p->initialized = 0;
 }
 
 static int sdc_pool_ensure(SdcPool* p, int cap, int total_blks) {
@@ -798,16 +792,23 @@ static int sdc_pool_ensure(SdcPool* p, int cap, int total_blks) {
     p->dc_out_alloc = 0;
     for (int k = 0; k < SYNCDC_THREADS; ++k) {
       memset(&p->sl[k], 0, sizeof(SdcSlice));
-      p->l1_bins[k] = (FpL1Bin*)malloc(4096u * sizeof(FpL1Bin));
-      if (!p->l1_bins[k]) return 0;
+      p->local[k] = (FpL1Hist*)malloc(sizeof(FpL1Hist));
+      if (!p->local[k]) {
+        sdc_pool_release(p, 0);
+        return 0;
+      }
     }
     for (int k = 1; k < SYNCDC_THREADS; ++k) {
       SdcWorkerArg* wa = (SdcWorkerArg*)malloc(sizeof(SdcWorkerArg));
-      if (!wa) return 0;
+      if (!wa) {
+        sdc_pool_release(p, k - 1);
+        return 0;
+      }
       wa->p = p;
       wa->tid = k;
       if (pthread_create(&p->th[k], NULL, sdc_worker_loop, wa) != 0) {
         free(wa);
+        sdc_pool_release(p, k - 1);
         return 0;
       }
     }
@@ -832,26 +833,7 @@ static int sdc_pool_ensure(SdcPool* p, int cap, int total_blks) {
 
 FP_EXPORT void fp_jpeg_pool_shutdown(void) {
   pthread_mutex_lock(&g_sdc_pool.api_mu);
-  if (g_sdc_pool.initialized) {
-    pthread_mutex_lock(&g_sdc_pool.mu);
-    g_sdc_pool.quit = 1;
-    pthread_cond_broadcast(&g_sdc_pool.cv);
-    pthread_mutex_unlock(&g_sdc_pool.mu);
-    for (int k = 1; k < SYNCDC_THREADS; ++k) {
-      pthread_join(g_sdc_pool.th[k], NULL);
-    }
-    for (int k = 0; k < SYNCDC_THREADS; ++k) {
-      free(g_sdc_pool.sl[k].dc);
-      g_sdc_pool.sl[k].dc = NULL;
-      g_sdc_pool.sl[k].dc_alloc = 0;
-      free(g_sdc_pool.l1_bins[k]);
-      g_sdc_pool.l1_bins[k] = NULL;
-    }
-    free(g_sdc_pool.dc_out);
-    g_sdc_pool.dc_out = NULL;
-    g_sdc_pool.dc_out_alloc = 0;
-    g_sdc_pool.initialized = 0;
-  }
+  if (g_sdc_pool.initialized) sdc_pool_release(&g_sdc_pool, SYNCDC_THREADS - 1);
   pthread_mutex_unlock(&g_sdc_pool.api_mu);
 }
 
@@ -979,9 +961,7 @@ static int32_t sdc_decode_common(
 
   if (sdc_online_cpus() < SYNCDC_THREADS) {
     diag.reject_code = 8;
-    pthread_mutex_lock(&g_sdc_pool.api_mu);
     g_sdc_last_diag = diag;
-    pthread_mutex_unlock(&g_sdc_pool.api_mu);
     free(dec);
     return FP_ERR_UNSUPPORTED_FMT;
   }
@@ -994,18 +974,14 @@ static int32_t sdc_decode_common(
   diag.height = dec->height;
   if (!ss || !se) {
     diag.reject_code = reject_code;
-    pthread_mutex_lock(&g_sdc_pool.api_mu);
     g_sdc_last_diag = diag;
-    pthread_mutex_unlock(&g_sdc_pool.api_mu);
     free(dec);
     return FP_ERR_UNSUPPORTED_FMT;
   }
   diag.scan_bytes = (size_t)(se - ss);
   if (diag.scan_bytes < (size_t)SYNCDC_MIN_SCAN_B) {
     diag.reject_code = 6;
-    pthread_mutex_lock(&g_sdc_pool.api_mu);
     g_sdc_last_diag = diag;
-    pthread_mutex_unlock(&g_sdc_pool.api_mu);
     free(dec);
     return FP_ERR_UNSUPPORTED_FMT;
   }
@@ -1045,6 +1021,7 @@ static int32_t sdc_decode_common(
 
   int16_t* dc_out = g_sdc_pool.dc_out;
   g_sdc_pool.want_l1 = want_l1;
+  g_sdc_pool.exact_limit = l1 ? l1->exact_limit : 0u;
   g_sdc_pool.emit_ok = 0;
   g_sdc_pool.emit_use_rgb = (is_rgb_ids || dec->adobe_transform == 0);
   g_sdc_pool.emit_dec = dec;
@@ -1057,19 +1034,13 @@ static int32_t sdc_decode_common(
     s->start = bounds[k]; s->stop = bounds[k + 1];
     s->tid = k; s->T = SYNCDC_THREADS; s->cap = cap;
   }
-  __atomic_store_n(&g_sdc_pool.done_cnt, 0, __ATOMIC_RELEASE);
   pthread_mutex_lock(&g_sdc_pool.mu);
   g_sdc_pool.job_gen++;
   pthread_cond_broadcast(&g_sdc_pool.cv);
   pthread_mutex_unlock(&g_sdc_pool.mu);
 
   sdc_run_slice(&g_sdc_pool, 0);
-  {
-    uint32_t spins = 0u;
-    while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
-      sdc_spin_wait(&spins);
-    }
-  }
+  sdc_wait_workers(&g_sdc_pool);
 
   /* Stitch all slices k=0..T-1 with exact continuation fallback */
   diag.eligible = 1;
@@ -1153,17 +1124,11 @@ next_slice:;
   if (want_l1) {
     int ok = (oidx >= total_blks) ? 1 : 0;
     g_sdc_pool.emit_ok = ok;
-    __atomic_store_n(&g_sdc_pool.done_cnt, 0, __ATOMIC_RELEASE);
     sdc_pool_barrier(&g_sdc_pool);
     if (ok) {
       sdc_emit_l1_chunk(&g_sdc_pool, 0);
     }
-    {
-      uint32_t spins = 0u;
-      while (__atomic_load_n(&g_sdc_pool.done_cnt, __ATOMIC_ACQUIRE) < SYNCDC_THREADS - 1) {
-        sdc_spin_wait(&spins);
-      }
-    }
+    sdc_wait_workers(&g_sdc_pool);
     if (!ok) {
       pthread_mutex_unlock(&g_sdc_pool.api_mu);
       free(dec);
@@ -1171,10 +1136,10 @@ next_slice:;
     }
 
     /* NEON-accelerated merge of 4 x 64 KiB thread-local L1 histograms (~8 us) */
-    const FpL1Bin* b0 = g_sdc_pool.l1_bins[0];
-    const FpL1Bin* b1 = g_sdc_pool.l1_bins[1];
-    const FpL1Bin* b2 = g_sdc_pool.l1_bins[2];
-    const FpL1Bin* b3 = g_sdc_pool.l1_bins[3];
+    const FpL1Bin* b0 = g_sdc_pool.local[0]->bins;
+    const FpL1Bin* b1 = g_sdc_pool.local[1]->bins;
+    const FpL1Bin* b2 = g_sdc_pool.local[2]->bins;
+    const FpL1Bin* b3 = g_sdc_pool.local[3]->bins;
     FpL1Bin* dst = l1->bins;
     for (uint32_t i = 0; i < 4096u; ++i) {
 #if defined(FP_INTERNAL_NEON)
@@ -1188,18 +1153,26 @@ next_slice:;
       dst[i].b = b0[i].b + b1[i].b + b2[i].b + b3[i].b;
 #endif
     }
-    uint32_t tot = 0u, cd = 0u;
+    /* A coarse bin can contain several distinct DC colors. Merge exact
+     * counts too, unless a slice already exceeded the requested palette. */
     for (int k = 0; k < SYNCDC_THREADS; ++k) {
-      tot += g_sdc_pool.l1_total[k];
-      cd |= g_sdc_pool.l1_chroma[k];
+      const FpL1Hist* local = g_sdc_pool.local[k];
+      l1->total_pixels += local->total_pixels;
+      l1->chroma_diff |= local->chroma_diff;
+      l1->exact_overflow |= local->exact_overflow;
     }
-    l1->total_pixels = tot;
-    l1->chroma_diff = cd;
-    l1->exact_overflow = 1;
-    if (cd == 0u) {
-      for (uint32_t v = 0; v < 256u; ++v) {
-        l1->gray[v] = g_sdc_pool.l1_gray[0][v] + g_sdc_pool.l1_gray[1][v] +
-                      g_sdc_pool.l1_gray[2][v] + g_sdc_pool.l1_gray[3][v];
+    for (int k = 0; k < SYNCDC_THREADS; ++k) {
+      const FpL1Hist* local = g_sdc_pool.local[k];
+      if (!l1->chroma_diff) {
+        for (uint32_t v = 0; v < 256u; ++v) l1->gray[v] += local->gray[v];
+      }
+      if (!l1->exact_overflow) {
+        for (uint32_t i = 0; i < FP_EXACT_HT_SIZE; ++i) {
+          uint32_t key = local->exact_keys[i];
+          if (key) fp_l1_track_exact(l1, (uint8_t)(key >> 16), (uint8_t)(key >> 8),
+                                     (uint8_t)key, local->exact_counts[i]);
+          if (l1->exact_overflow) break;
+        }
       }
     }
     pthread_mutex_unlock(&g_sdc_pool.api_mu);

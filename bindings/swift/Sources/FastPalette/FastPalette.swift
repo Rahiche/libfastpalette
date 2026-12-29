@@ -91,15 +91,19 @@ public enum FastPalette {
         space: PaletteColorSpace = .din99d,
         parallelJpeg: Bool = false,
         sparseAc: Bool = false,
+        refineProgressiveDc: Bool = false,
+        densePng: Bool = false,
         ignoreTransparent: Bool = true
     ) throws -> PaletteResult {
         let clampedK = max(1, min(Int(FP_MAX_COLORS), maxColors))
-        let flags = buildFlags(
+        var flags = buildFlags(
             space: space,
             parallelJpeg: parallelJpeg,
             sparseAc: sparseAc,
             ignoreTransparent: ignoreTransparent
         )
+        if refineProgressiveDc { flags |= UInt32(FP_FLAG_REFINE_PROGRESSIVE_DC) }
+        if densePng { flags |= UInt32(FP_FLAG_DENSE_PNG) }
         var rawColors = [FpColor](repeating: FpColor(), count: clampedK)
         var count: UInt32 = 0
         var info = FpImageInfo()

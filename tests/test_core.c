@@ -1,6 +1,10 @@
 #include "fast_palette.h"
 #include "fp_internal.h"
 
+/* The tests call the API inside assertions, even in release builds. */
+#ifdef NDEBUG
+#  undef NDEBUG
+#endif
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -195,7 +199,7 @@ static void test_jpeg_syncdc_fixture(const char* path, int expect_syncdc, int ex
   FpSyncDcDiag diag;
   assert(fp_syncdc_last_diag(&diag) == 1);
 #if !defined(FP_NO_PTHREADS) && !defined(_WIN32)
-  if (expect_syncdc) {
+  if (expect_syncdc && diag.reject_code != 8) {
     assert(i_par.format == FP_FMT_JPEG_SYNCDC);
     assert(diag.eligible == 1);
     assert(diag.mcu_blocks == expected_mcu_blocks);
@@ -211,6 +215,8 @@ static void test_jpeg_syncdc_fixture(const char* path, int expect_syncdc, int ex
 
   /* SyncDC-JPEG and fallback paths must be bit-identical to sequential T=1 */
   assert(n_seq == n_par && n_seq > 0);
+  assert(i_seq.sampled_pixels == i_par.sampled_pixels);
+  assert(i_seq.is_exact == i_par.is_exact);
   assert(memcmp(c_seq, c_par, n_seq * sizeof(FpColor)) == 0);
 
   /* SparseAC-DC on 3-component color JPEGs must conserve exact pixel area width*height */
@@ -225,6 +231,29 @@ static void test_jpeg_syncdc_fixture(const char* path, int expect_syncdc, int ex
   printf("  [PASS] JPEG SyncDC/fallback (%s: fmt=%u, elig=%d, mcu=%d, n=%u, memcmp==0, SparseAC_px=%u)\n",
          path, i_par.format, diag.eligible, diag.mcu_blocks, n_par, i_sac.sampled_pixels);
   free(data);
+}
+
+/* Two grays in the same 4-bit bin, in different worker slices. */
+static void test_exact_dc_colors(void) {
+  size_t len;
+  uint8_t* data = read_required_fixture("tests/fixtures/sample_two_grays.jpg", &len);
+  FpColor seq[16], par[16];
+  uint32_t ns, np;
+  FpImageInfo a, b;
+  assert(fp_quantize_encoded(data, len, 16, FP_FLAG_DEFAULT_FAST, seq, &ns, &a) == FP_OK);
+  assert(fp_quantize_encoded(data, len, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_PARALLEL_JPEG,
+                             par, &np, &b) == FP_OK);
+#if !defined(FP_NO_PTHREADS) && !defined(_WIN32)
+  FpSyncDcDiag diag;
+  assert(fp_syncdc_last_diag(&diag));
+  if (diag.reject_code != 8) assert(b.format == FP_FMT_JPEG_SYNCDC);
+#endif
+  assert(a.is_exact && b.is_exact && ns == 2 && np == ns);
+  assert(memcmp(seq, par, ns * sizeof(FpColor)) == 0);
+  assert(par[0].argb == 0xff272727u && par[1].argb == 0xff222222u);
+  assert(par[0].population == 24576 && par[1].population == 24576);
+  free(data);
+  printf("  [PASS] Two exact DC colors sharing a single bin (fmt=%u)\n", b.format);
 }
 
 static void test_jpeg_progressive_fixture(const char* path, int expect_fast_path) {
@@ -244,6 +273,14 @@ static void test_jpeg_progressive_fixture(const char* path, int expect_fast_path
   assert(pd.used_dc_grid == (expect_fast_path ? 0 : 1));
   if (expect_fast_path) {
     assert(pd.bytes_consumed < pd.bytes_total / 2);
+
+    FpProgDiag refined;
+    assert(fp_quantize_encoded(data, sz, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_REFINE_PROGRESSIVE_DC,
+                               out, &cnt, &info) == FP_OK);
+    assert(fp_jpeg_last_prog_diag(&refined) == 1);
+    assert(refined.used_dc_grid && !refined.fast_path_taken);
+    assert(refined.bytes_consumed > pd.bytes_consumed);
+    assert(info.format == FP_FMT_JPEG_DC && cnt > 0);
 
     /* FP_FLAG_FORCE_FULL_DECODE must reject SOF2 progressive DC-only shortcut cleanly */
     FpColor out_full[16];
@@ -272,11 +309,35 @@ static void test_png_file(const char* path) {
   printf("  [PASS] PNG streaming zero-framebuffer decode (%ux%u, cnt=%u)\n", info.width, info.height, cnt);
 }
 
+static void test_png_sampling(const char* path, uint32_t area, uint32_t divisor) {
+  size_t len;
+  uint8_t* data = read_required_fixture(path, &len);
+  const uint32_t modes[] = {0, FP_FLAG_DEFAULT_FAST};
+  const uint32_t options[] = {0, FP_FLAG_DENSE_PNG, FP_FLAG_FORCE_FULL_DECODE};
+  for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+    for (size_t j = 0; j < sizeof(options) / sizeof(options[0]); ++j) {
+      FpColor colors[16];
+      FpImageInfo info;
+      uint32_t count;
+      uint32_t flags = modes[i] | options[j] | FP_FLAG_IGNORE_TRANSPARENT;
+      assert(fp_quantize_encoded(data, len, 16, flags, colors, &count, &info) == FP_OK);
+      uint32_t samples = options[j] ? area : area / divisor;
+      assert(info.sampled_pixels == samples && info.is_exact && count == 4);
+      for (uint32_t k = 0; k < count; ++k) assert(colors[k].population == samples / 4);
+    }
+  }
+  free(data);
+  printf("  [PASS] PNG repeating colors, sampled and dense (%s)\n", path);
+}
+
 int main(void) {
   printf("libfastpalette v%s core test suite:\n", fp_version());
   test_din99d_roundtrip();
   test_raw_rgba_din99d_and_exact();
   test_ambil1_nv12_and_smoother();
+  test_png_sampling("tests/fixtures/grid_rgba.png", 1024 * 512, 4);
+  test_png_sampling("tests/fixtures/grid_large.png", 2048 * 1152, 16);
+  test_png_sampling("tests/fixtures/grid_indexed.png", 1024 * 512, 1);
   test_png_file("tests/fixtures/sample.png");
   /* Baseline JPEGs: SyncDC eligible (4:2:0, 4:2:2, 4:4:4) + clean fallbacks (grayscale, DRI!=0) */
   test_jpeg_syncdc_fixture("tests/fixtures/sample_nonrst.jpg", 1, 6, 1);
@@ -284,6 +345,8 @@ int main(void) {
   test_jpeg_syncdc_fixture("tests/fixtures/sample_444_nonrst.jpg", 1, 3, 1);
   test_jpeg_syncdc_fixture("tests/fixtures/sample_gray_nonrst.jpg", 0, 0, 0);
   test_jpeg_syncdc_fixture("tests/fixtures/sample_dri8.jpg", 0, 0, 0);
+  fp_jpeg_pool_shutdown();
+  test_exact_dc_colors(); /* restart the pool after shutdown */
   /* Progressive JPEGs: Scan-0 Al<=1 fast path + dc_grid fallbacks (Al=2, non-interleaved ns=1) */
   test_jpeg_progressive_fixture("tests/fixtures/sample_prog_al1.jpg", 1);
   test_jpeg_progressive_fixture("tests/fixtures/sample_prog_al2.jpg", 0);

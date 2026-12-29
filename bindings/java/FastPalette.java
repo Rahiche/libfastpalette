@@ -14,6 +14,8 @@ public final class FastPalette {
     public static final int FP_FLAG_DIN99D             = 1 << 5;
     public static final int FP_FLAG_PARALLEL_JPEG      = 1 << 6;
     public static final int FP_FLAG_SPARSE_AC          = 1 << 7;
+    public static final int FP_FLAG_REFINE_PROGRESSIVE_DC = 1 << 8;
+    public static final int FP_FLAG_DENSE_PNG          = 1 << 9;
     public static final int FP_FLAG_DEFAULT_FAST       = FP_FLAG_L1_PCA | FP_FLAG_DIN99D;
 
     public record Color(int argb, int population, float L, float a, float b, float chroma) {

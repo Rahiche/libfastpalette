@@ -33,7 +33,15 @@ final class FastPaletteTests: XCTestCase {
         let seq = try FastPalette.extract(encoded: data, maxColors: 16, space: .din99d, parallelJpeg: false)
         let par = try FastPalette.extract(encoded: data, maxColors: 16, space: .din99d, parallelJpeg: true)
         XCTAssertEqual(seq.colors, par.colors)
-        XCTAssertEqual(par.format, 7) // FP_FMT_JPEG_SYNCDC
+        XCTAssertTrue(par.format == 7 || par.format == 1) // Low-core hosts use sequential DC.
+        let al1 = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/sample_prog_al1.jpg"))
+        let al2 = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/sample_prog_al2.jpg"))
+        let refined = try FastPalette.extract(encoded: al1, refineProgressiveDc: true)
+        let grid = try FastPalette.extract(encoded: al2)
+        XCTAssertEqual(refined.colors, grid.colors)
+        let png = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/grid_rgba.png"))
+        XCTAssertEqual(try FastPalette.extract(encoded: png).sampledPixels, 1024 * 512 / 4)
+        XCTAssertEqual(try FastPalette.extract(encoded: png, densePng: true).sampledPixels, 1024 * 512)
         FastPalette.shutdownPool()
     }
 

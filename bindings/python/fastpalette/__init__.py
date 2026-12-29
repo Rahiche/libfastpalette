@@ -18,6 +18,8 @@ FP_FLAG_L1_PCA = 1 << 4
 FP_FLAG_DIN99D = 1 << 5
 FP_FLAG_PARALLEL_JPEG = 1 << 6
 FP_FLAG_SPARSE_AC = 1 << 7
+FP_FLAG_REFINE_PROGRESSIVE_DC = 1 << 8
+FP_FLAG_DENSE_PNG = 1 << 9
 FP_FLAG_DEFAULT_FAST = FP_FLAG_L1_PCA | FP_FLAG_DIN99D
 
 FP_AMBI_ZONES = 32
@@ -229,6 +231,8 @@ def extract_encoded(
     space: str = "din99d",
     parallel_jpeg: bool = False,
     sparse_ac: bool = False,
+    refine_progressive_dc: bool = False,
+    dense_png: bool = False,
     ignore_transparent: bool = True,
 ) -> PaletteResult:
     """Extract a perceptual palette directly from JPEG, PNG, GIF, or BMP bytes."""
@@ -237,6 +241,10 @@ def extract_encoded(
     out_cnt = ctypes.c_uint32(0)
     info = _FpImageInfo()
     flags = _flags(space, parallel_jpeg, sparse_ac, ignore_transparent)
+    if refine_progressive_dc:
+        flags |= FP_FLAG_REFINE_PROGRESSIVE_DC
+    if dense_png:
+        flags |= FP_FLAG_DENSE_PNG
     rc = _lib().fp_quantize_encoded(data, len(data), k, flags, buf, ctypes.byref(out_cnt), ctypes.byref(info))
     if rc != FP_OK:
         raise RuntimeError(f"fp_quantize_encoded failed with code {rc}")

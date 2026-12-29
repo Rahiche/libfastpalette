@@ -1223,7 +1223,7 @@ static int32_t decode_baseline_full_interleaved(
   return FP_OK;
 }
 
-static FpProgDiag g_fp_last_prog_diag;
+static FP_THREAD_LOCAL FpProgDiag g_fp_last_prog_diag;
 
 int fp_jpeg_last_prog_diag(FpProgDiag* out) {
   if (!out) return 0;
@@ -1464,7 +1464,9 @@ static int32_t fp_decode_jpeg_common(
         goto cleanup;
       }
       /* Ultra-fast single-pass zero-dc_grid progressive DC path (Ss=0, Se=0, Ah=0, Al<=1, all comps) */
-      if (d->is_progressive && !used_grid && ss == 0 && se == 0 && ah == 0 && al <= 1 && ns == d->num_comps) {
+      int max_al = (flags & FP_FLAG_REFINE_PROGRESSIVE_DC) ? 0 : 1;
+      if (d->is_progressive && !used_grid && ss == 0 && se == 0 && ah == 0 &&
+          al <= max_al && ns == d->num_comps) {
         JpegBits bits;
         jbits_init(&bits, p, end);
         g_fp_last_prog_diag.fast_path_taken = 1;
