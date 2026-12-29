@@ -4,10 +4,10 @@
  * Compares libfastpalette (T=1, T=4) against libjpeg-turbo 3.1.3 (1/8 DCT & 1/1 IDCT)
  * and libpng 1.6.59 under a MATCHED-WORK contract:
  *   - Every method starts from identical in-memory encoded bytes (disk I/O & startup excluded)
- *   - Every method includes full decode, any required pixel buffer allocation, color conversion,
+ *   - Times each path's decoding, required pixel buffer allocation, color conversion,
  *     and identical DIN99d K=16 quantization (fp_quantize_rgb / fp_quantize_rgba)
  *   - Reports all raw timing samples (ms), exact library versions, and palette CIEDE2000 RMSE
- *     against the full 1/1 decoded reference pixels (coprime stride st=19).
+ *     on a stride sample of full-resolution decoded reference pixels.
  *
  * Output: JSON on stdout.
  */
@@ -23,6 +23,12 @@
 #include <string.h>
 #include <time.h>
 #include <jpeglib.h>
+
+#define STR_IMPL(x) #x
+#define STR(x) STR_IMPL(x)
+#ifndef LIBJPEG_TURBO_VERSION
+#error "This comparison requires libjpeg-turbo"
+#endif
 
 static double now_ms(void) {
   struct timespec ts;
@@ -173,8 +179,9 @@ static double eval_de00_rmse(const Lab* px, uint32_t n_px, const FpColor* pal, u
   return sqrt(sse / (double)n_px);
 }
 
-static void print_samples(const char* name, const double* s, int n, double de00, const FpColor* pal, uint32_t cnt, int comma) {
+static void print_samples(const char* name, const double* s, int n, double de00, const FpColor* pal, uint32_t cnt, uint32_t pixels, int comma) {
   printf("      \"%s\": {\n", name);
+  printf("        \"sampled_pixels\": %u,\n", pixels);
   printf("        \"samples_ms\": [");
   for (int i = 0; i < n; ++i) printf("%.4f%s", s[i], i + 1 < n ? ", " : "");
   printf("],\n");
@@ -185,29 +192,34 @@ static void print_samples(const char* name, const double* s, int n, double de00,
 }
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    fprintf(stderr, "Usage: %s <bench_sizes_dir>\n", argv[0]);
+  if (argc != 2 && argc != 4) {
+    fprintf(stderr, "Usage: %s <bench_sizes_dir> | <baseline.jpg> <progressive.jpg> <rgba.png>\n", argv[0]);
     return 2;
   }
   init_lin();
   const char* dir = argv[1];
   const int sizes[5] = { 256, 512, 1024, 1920, 3840 };
   const char* fmts[3] = { "base", "prog", "png" };
-  const int WARMUP = 3, RUNS = 15;
+  enum { WARMUP = 4, RUNS = 20 };
 
   printf("{\n");
   printf("  \"libfastpalette_version\": \"%s\",\n", fp_version());
+  printf("  \"libjpeg_turbo_version\": \"%s\",\n", STR(LIBJPEG_TURBO_VERSION));
   printf("  \"libpng_version\": \"%s\",\n", PNG_LIBPNG_VER_STRING);
   printf("  \"runs\": %d, \"warmup\": %d,\n", RUNS, WARMUP);
   printf("  \"cases\": [\n");
 
-  int total_cases = 15, ci = 0;
-  for (int si = 0; si < 5; ++si) {
+  const int paired = argc == 4;
+  const int n_sizes = paired ? 1 : 5;
+  int total_cases = 3 * n_sizes, ci = 0;
+  for (int si = 0; si < n_sizes; ++si) {
     for (int fi = 0; fi < 3; ++fi) {
-      char path[512];
-      if (fi == 0) snprintf(path, sizeof(path), "%s/s01_tokyo_%d_base_q75.jpg", dir, sizes[si]);
-      else if (fi == 1) snprintf(path, sizeof(path), "%s/s01_tokyo_%d_prog_q85.jpg", dir, sizes[si]);
-      else snprintf(path, sizeof(path), "%s/s01_tokyo_%d.png", dir, sizes[si]);
+      char generated[512];
+      const char* path = generated;
+      if (paired) path = argv[fi + 1];
+      else if (fi == 0) snprintf(generated, sizeof(generated), "%s/s01_tokyo_%d_base_q75.jpg", dir, sizes[si]);
+      else if (fi == 1) snprintf(generated, sizeof(generated), "%s/s01_tokyo_%d_prog_q85.jpg", dir, sizes[si]);
+      else snprintf(generated, sizeof(generated), "%s/s01_tokyo_%d.png", dir, sizes[si]);
 
       size_t len = 0;
       uint8_t* data = read_all(path, &len);
@@ -221,7 +233,7 @@ int main(int argc, char** argv) {
       else { ref_px = decode_png_rgba(data, len, &rw, &rh); ref_ch = 4; }
 
       uint32_t total_px = rw * rh;
-      uint32_t st = (total_px > 600000u) ? 97u : 19u; /* coprime to width; >=31k px at 4K/1080p */
+      uint32_t st = (total_px > 600000u) ? 97u : 19u;
       uint32_t n_px = (total_px + st - 1u) / st;
       Lab* px_lab = (Lab*)malloc((size_t)n_px * sizeof(Lab));
       uint32_t idx = 0;
@@ -230,71 +242,80 @@ int main(int argc, char** argv) {
       }
       free(ref_px);
 
-      double s_fp1[32], s_fp4[32], s_t18[32], s_full[32];
-      FpColor p_fp1[16], p_fp4[16], p_t18[16], p_full[16];
-      uint32_t c_fp1 = 0, c_fp4 = 0, c_t18 = 0, c_full = 0;
-      FpImageInfo info;
-
+      enum { SERIAL, AUTO, REFERENCE, ALTERNATE, REFINED, MAX_METHODS };
+      const int is_png = fi == 2;
+      const int n_methods = fi == 1 ? 5 : 4;
+      const char* names[MAX_METHODS] = {
+        "fp_t1", "fp_t4", is_png ? "libpng_1_1_din99d" : "libjpeg_turbo_1_1_din99d",
+        is_png ? "fp_png_full" : "libjpeg_turbo_1_8_din99d", "fp_refined_dc"
+      };
+      double samples[MAX_METHODS][RUNS];
+      FpColor palettes[MAX_METHODS][16];
+      uint32_t counts[MAX_METHODS], pixels[MAX_METHODS];
+      const char* decoder = NULL;
       for (int r = -WARMUP; r < RUNS; ++r) {
-        double t0 = now_ms();
-        fp_quantize_encoded(data, len, 16, FP_FLAG_DEFAULT_FAST, p_fp1, &c_fp1, &info);
-        double dt = now_ms() - t0;
-        if (r >= 0) s_fp1[r] = dt;
-      }
-      for (int r = -WARMUP; r < RUNS; ++r) {
-        double t0 = now_ms();
-        fp_quantize_encoded(data, len, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_PARALLEL_JPEG, p_fp4, &c_fp4, &info);
-        double dt = now_ms() - t0;
-        if (r >= 0) s_fp4[r] = dt;
-      }
-
-      if (fi < 2) {
-        for (int r = -WARMUP; r < RUNS; ++r) {
+        for (int i = 0; i < n_methods; ++i) {
+          /* Rotate order to distribute cache and thermal effects. */
+          int m = (i + r + WARMUP) % n_methods;
+          int scaled = m == ALTERNATE && !is_png;
+          uint32_t w = 0, h = 0, count = 0;
+          FpImageInfo info = {0};
+          int32_t rc;
           double t0 = now_ms();
-          uint32_t w = 0, h = 0;
-          uint8_t* rgb = decode_jpeg(data, len, 8, &w, &h);
-          fp_quantize_rgb(rgb, (size_t)w * h * 3u, w, h, 16, FP_FLAG_DEFAULT_FAST, p_t18, &c_t18, &info);
-          free(rgb);
+          if (m == REFERENCE && is_png) {
+            uint8_t* rgba = decode_png_rgba(data, len, &w, &h);
+            rc = fp_quantize_rgba(rgba, (size_t)w * h * 4u, w, h, 16, FP_FLAG_DEFAULT_FAST,
+                                  palettes[m], &count, &info);
+            free(rgba);
+          } else if (m == REFERENCE || scaled) {
+            uint8_t* rgb = decode_jpeg(data, len, scaled ? 8 : 1, &w, &h);
+            rc = fp_quantize_rgb(rgb, (size_t)w * h * 3u, w, h, 16, FP_FLAG_DEFAULT_FAST,
+                                 palettes[m], &count, &info);
+            free(rgb);
+          } else {
+            uint32_t flags = FP_FLAG_DEFAULT_FAST;
+            if (m == AUTO) flags |= FP_FLAG_PARALLEL_JPEG;
+            if (m == ALTERNATE) flags |= FP_FLAG_DENSE_PNG;
+            if (m == REFINED) flags |= FP_FLAG_REFINE_PROGRESSIVE_DC;
+            rc = fp_quantize_encoded(data, len, 16, flags, palettes[m], &count, &info);
+          }
           double dt = now_ms() - t0;
-          if (r >= 0) s_t18[r] = dt;
+          if (rc != FP_OK || !count || count > 16 || !info.sampled_pixels ||
+              info.width != (scaled ? (rw + 7) / 8 : rw) ||
+              info.height != (scaled ? (rh + 7) / 8 : rh)) {
+            fprintf(stderr, "Invalid result: %s, %s, status %d, count %u\n", path, names[m], rc, count);
+            return 1;
+          }
+          if (m == AUTO) {
+            decoder = info.format == FP_FMT_JPEG_SYNCDC ? "syncdc" :
+                      info.format == FP_FMT_JPEG_DC ? "dc" :
+                      info.format == FP_FMT_JPEG_IDCT ? "idct" : "png";
+          }
+          counts[m] = count;
+          pixels[m] = info.sampled_pixels;
+          if (r >= 0) samples[m][r] = dt;
         }
-        for (int r = -WARMUP; r < RUNS; ++r) {
-          double t0 = now_ms();
-          uint32_t w = 0, h = 0;
-          uint8_t* rgb = decode_jpeg(data, len, 1, &w, &h);
-          fp_quantize_rgb(rgb, (size_t)w * h * 3u, w, h, 16, FP_FLAG_DEFAULT_FAST, p_full, &c_full, &info);
-          free(rgb);
-          double dt = now_ms() - t0;
-          if (r >= 0) s_full[r] = dt;
+        if (counts[SERIAL] != counts[AUTO] || pixels[SERIAL] != pixels[AUTO] ||
+            memcmp(palettes[SERIAL], palettes[AUTO], counts[SERIAL] * sizeof(FpColor))) {
+          fprintf(stderr, "Sequential/parallel palette mismatch: %s, round %d\n", path, r);
+          return 1;
         }
-      } else {
-        for (int r = -WARMUP; r < RUNS; ++r) {
-          double t0 = now_ms();
-          uint32_t w = 0, h = 0;
-          uint8_t* rgba = decode_png_rgba(data, len, &w, &h);
-          fp_quantize_rgba(rgba, (size_t)w * h * 4u, w, h, 16, FP_FLAG_DEFAULT_FAST, p_full, &c_full, &info);
-          free(rgba);
-          double dt = now_ms() - t0;
-          if (r >= 0) s_full[r] = dt;
+        if (is_png && (pixels[ALTERNATE] != total_px || pixels[REFERENCE] != total_px ||
+                       counts[ALTERNATE] != counts[REFERENCE] ||
+                       memcmp(palettes[ALTERNATE], palettes[REFERENCE], counts[REFERENCE] * sizeof(FpColor)))) {
+          fprintf(stderr, "Dense PNG palette mismatch: %s, round %d\n", path, r);
+          return 1;
         }
       }
-
-      double d_fp1 = eval_de00_rmse(px_lab, idx, p_fp1, c_fp1);
-      double d_fp4 = eval_de00_rmse(px_lab, idx, p_fp4, c_fp4);
-      double d_full = eval_de00_rmse(px_lab, idx, p_full, c_full);
 
       printf("    {\n");
       printf("      \"size\": %d, \"width\": %u, \"height\": %u, \"fmt\": \"%s\", \"bytes\": %zu,\n",
-             sizes[si], rw, rh, fmts[fi], len);
+             (int)rw, rw, rh, fmts[fi], len);
+      printf("      \"decoder\": \"%s\", \"reference_samples\": %u,\n", decoder, idx);
       printf("      \"methods\": {\n");
-      print_samples("fp_t1", s_fp1, RUNS, d_fp1, p_fp1, c_fp1, 1);
-      print_samples("fp_t4", s_fp4, RUNS, d_fp4, p_fp4, c_fp4, 1);
-      if (fi < 2) {
-        double d_t18 = eval_de00_rmse(px_lab, idx, p_t18, c_t18);
-        print_samples("libjpeg_turbo_1_8_din99d", s_t18, RUNS, d_t18, p_t18, c_t18, 1);
-        print_samples("libjpeg_turbo_1_1_din99d", s_full, RUNS, d_full, p_full, c_full, 0);
-      } else {
-        print_samples("libpng_1_1_din99d", s_full, RUNS, d_full, p_full, c_full, 0);
+      for (int m = 0; m < n_methods; ++m) {
+        double error = eval_de00_rmse(px_lab, idx, palettes[m], counts[m]);
+        print_samples(names[m], samples[m], RUNS, error, palettes[m], counts[m], pixels[m], m + 1 < n_methods);
       }
       printf("      }\n    }%s\n", (++ci < total_cases) ? "," : "");
 

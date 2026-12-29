@@ -247,7 +247,7 @@
   }
 
   /**
-   * Classic uncropped linear-RGB 32-zone sampler (no letterbox crop, duller on dark cinema bars).
+   * Arithmetic mean of the uncropped sRGB samples in each of 32 zones.
    */
   function sampleClassicRgb32(rgba, w, h) {
     const bandY = Math.max(4, Math.floor(h * 0.14));

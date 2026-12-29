@@ -30,6 +30,7 @@ import csv
 import json
 import math
 import random
+import statistics
 from collections import defaultdict
 from pathlib import Path
 
@@ -332,7 +333,10 @@ def analyze_syncdc():
 
     total_files = len(by_file)
     elig_files = sum(1 for rs in by_file.values() if rs[0]["eligible"] == "1")
-    l1_exact = sum(1 for rs in by_file.values() if all(r["l1_hist_exact"] == "1" for r in rs))
+    # Older CSVs used a pass sentinel for fallbacks. There is no parallel
+    # histogram to compare when the serial decoder handles the input.
+    l1_exact = sum(1 for rs in by_file.values() if rs[0]["eligible"] == "1"
+                   and all(r["l1_hist_exact"] == "1" for r in rs))
     pal_exact = sum(1 for rs in by_file.values() if all(r["palette_exact"] == "1" for r in rs))
 
     seam_rows = [r for r in rows if r["eligible"] == "1"]
@@ -347,7 +351,7 @@ def analyze_syncdc():
         if r["eligible"] == "1":
             by_sub[sub]["seams"] += 1
             by_sub[sub]["locks"] += int(r["blind_lock"])
-        if r["palette_exact"] == "1" and r["l1_hist_exact"] == "1":
+        if r["palette_exact"] == "1" and (r["eligible"] != "1" or r["l1_hist_exact"] == "1"):
             by_sub[sub]["exact_files"].add(r["file"])
 
     sub_summary = {
@@ -414,6 +418,13 @@ def analyze_competitors():
     raw = json.loads(path.read_text())
     summary_4k = {}
     for eco, cases in raw["ecosystems"].items():
+        for case in cases:
+            for name, method in case["methods"].items():
+                samples = method["samples_ms"]
+                if (len(samples) != method["n_runs"] or not samples or
+                        any(not math.isfinite(x) or x <= 0 for x in samples) or
+                        abs(statistics.median(samples) - method["median_ms"]) > 0.0001):
+                    raise ValueError(f"Invalid samples or median: {eco}/{case['input_key']}/{name}")
         c4k = [c for c in cases if c["size"] == 3840]
         summary_4k[eco] = {}
         for c in c4k:
@@ -496,7 +507,7 @@ def write_markdown(report, out_md: Path):
     lines.append("")
     lines.append(
         f"- **Files audited:** `{sd['total_files']}` (`{sd['eligible_files']}` eligible SyncDC, `{sd['fallback_files']}` fallback)\n"
-        f"- **Bit-exact passes:** L1 hist `{sd['l1_exact_files']}/{sd['total_files']}`, Palette `{sd['palette_exact_files']}/{sd['total_files']}`\n"
+        f"- **Bit-exact passes:** Eligible L1 histograms `{sd['l1_exact_files']}/{sd['eligible_files']}`, Palette `{sd['palette_exact_files']}/{sd['total_files']}`\n"
         f"- **Interior seams:** `{sd['blind_locks']}/{sd['total_seams']}` (`{sd['lock_rate_pct']:.2f}%`) blind locks; "
         f"`{len(sd['continuation_fallbacks'])}` exact continuation fallbacks"
     )
@@ -517,6 +528,24 @@ def write_markdown(report, out_md: Path):
             f"| {d['vs_full_idct']['mean_diff']:+.4f} `[{c2[0]:+.4f}, {c2[1]:+.4f}]` |"
         )
     lines.append("")
+    # Show a fixed thread policy alongside the original best-of-two JSON.
+    if report["competitors"]:
+        raw = json.loads((DATA_DIR / "competitor_benchmarks_raw.json").read_text())
+        lines += ["## 5. Archived 4K results with parallel JPEG requested", "",
+                  "The same setting applies to every format. Only eligible baseline JPEGs run in parallel. "
+                  "The JSON also retains the historical faster-of-two summary.", "",
+                  "| Ecosystem | Format | Serial ms | Parallel requested ms | Fastest rival | Rival ms | Rival / requested |",
+                  "|---|---|---:|---:|---|---:|---:|"]
+        for eco, cases in raw["ecosystems"].items():
+            for case in cases:
+                if case["size"] != 3840:
+                    continue
+                ms = case["methods"]
+                serial = ms["fp_t1"]["median_ms"]
+                auto = ms["fp_t4"]["median_ms"]
+                rival, name = min((v["median_ms"], k) for k, v in ms.items() if not k.startswith("fp_"))
+                lines.append(f"| {eco} | {case['fmt']} | {serial:.3f} | {auto:.3f} | `{name}` | {rival:.3f} | {rival / auto:.2f}× |")
+        lines.append("")
     out_md.write_text("\n".join(lines))
 
 

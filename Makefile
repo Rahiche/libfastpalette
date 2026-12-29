@@ -65,3 +65,36 @@ node: build/$(SHLIB)
 
 clean:
 	rm -rf build src/*.o bindings/node/fastpalette.node bindings/java/*.class
+
+# Optional comparison only. The library itself has no codec dependencies.
+ifeq ($(UNAME_S),Darwin)
+  JPEG_PREFIX ?= $(shell brew --prefix jpeg-turbo)
+  PNG_PREFIX ?= $(shell brew --prefix libpng)
+  CODEC_FLAGS ?= -I$(JPEG_PREFIX)/include -L$(JPEG_PREFIX)/lib -I$(PNG_PREFIX)/include -L$(PNG_PREFIX)/lib
+endif
+
+.PHONY: bench
+bench: build/bench_c_rivals
+	python3 benchmarks/repro/run_c_bench.py "$(SOURCE)"
+
+build/bench_c_rivals: benchmarks/repro/bench_c_rivals.c build/libfastpalette.a
+	$(CC) $(CFLAGS) $(CODEC_FLAGS) $^ -o $@ -ljpeg -lpng $(LDFLAGS)
+
+.PHONY: bench-video
+bench-video: build/bench_nv12
+	./build/bench_nv12 > build/nv12.csv
+
+build/bench_nv12: benchmarks/repro/bench_nv12.c build/libfastpalette.a
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+.PHONY: audit-jpeg
+JPEG_INPUTS ?= tests/fixtures/*.jpg
+audit-jpeg: build/audit_syncdc
+	./build/audit_syncdc $(JPEG_INPUTS) > build/audit.csv
+
+build/audit_syncdc: benchmarks/repro/audit_syncdc.c build/libfastpalette.a
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+.PHONY: bench-scenes
+bench-scenes: build/bench_c_rivals
+	python3 benchmarks/repro/run_c_bench.py --scenes "$(SCENES)"

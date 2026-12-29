@@ -9,8 +9,9 @@ This directory (`paper/data/`) contains the auditable raw measurements, per-imag
 Because distributing ~450 full-resolution photographs, 4K PNGs, and multi-gigabyte uncompressed `NV12` video streams inside a lightweight C99 repository is impractical, we separate **checked-in artifacts** from **externally retrieved/generated media**:
 
 ### Checked Into Git (100% Self-Contained)
-1. **Test Fixtures (`tests/fixtures/`, 9 files, `~750 KB` total):**
+1. **Test Fixtures (`tests/fixtures/`, 10 files, `~840 KB` total):**
    - `sample_nonrst.jpg` (`768×512`, `4:2:0`, `DRI=0`), `sample_422_nonrst.jpg` (`4:2:2`, `DRI=0`), `sample_444_nonrst.jpg` (`4:4:4`, `DRI=0`), `sample_gray_nonrst.jpg` (`gray`, `DRI=0`), `sample_dri8.jpg` (`4:2:0`, `DRI=8`), `sample_prog_al1.jpg` (`SOF2`, `Al=1`, interleaved), `sample_prog_al2.jpg` (`SOF2`, `Al=2`, interleaved -> `dc_grid` fallback), `sample_prog_noninterleaved.jpg` (`SOF2`, `ns=1` -> `dc_grid` fallback), and `sample.png` (`64×64` RGB PNG).
+   - `sample_two_grays.jpg` is an additional regression input outside the original manifest. It has two uniform horizontal bands at RGB 34 and 39, produced by [the companion fixture script](https://github.com/Rahiche/fast_palette/blob/main/test/fixtures/generate.sh). Both bands map to the same 4-bit bin.
    - Every fixture is required by `make test` and `make asan` (missing fixtures fail immediately).
 2. **All Raw Per-Image / Per-Cut / Per-Run Audit Data (`paper/data/`):**
    - `corpus_manifest.csv` — SHA-256 hashes, dimensions, formats, subsampling, `DRI`, byte sizes, splits, and provenance for all `475` inputs across every experiment.
@@ -55,7 +56,11 @@ clang -O3 -std=c99 -Wall -Wextra -Iinclude -Isrc benchmarks/repro/audit_syncdc.c
 ./build/audit_syncdc tests/fixtures/sample_*.jpg
 ```
 
-### B. Full Corpus & 5-Ecosystem Competitor Regeneration
+### B. Reproduce the native C comparison
+
+The [benchmark guide](../../benchmarks/README.md) explains how to recreate the original 15 inputs using one checked-in source image from fast_palette. The standalone command leaves the archived manifest intact.
+
+### C. Full Corpus & 5-Ecosystem Competitor Regeneration
 Prerequisites (macOS Homebrew example):
 ```bash
 brew install jpeg-turbo libpng ffmpeg

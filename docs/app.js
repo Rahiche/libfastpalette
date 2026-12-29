@@ -7,31 +7,31 @@
       label: 'Ocean Surf',
       url: 'https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-720p.mp4',
       startSec: 6.0,
-      badge: '88 µs · 120 Hz',
+      badge: 'Browser preview',
     },
     fireworks: {
       label: 'Fireworks',
       url: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/4/4c/Fireworks_Naperville_2022.webm/Fireworks_Naperville_2022.webm.1080p.vp9.webm',
       startSec: 1.0,
-      badge: '88 µs · 120 Hz',
+      badge: 'Browser preview',
     },
     sintel: {
       label: 'Sintel 2.39:1',
       url: 'https://storage.googleapis.com/shaka-demo-assets/sintel-mp4-only/v-0720p-2500k-libx264.mp4',
       startSec: 128.0,
-      badge: '0.60 µs Auto-Crop',
+      badge: 'Auto-crop preview',
     },
     oceans: {
       label: 'Deep Sea',
       url: 'https://vjs.zencdn.net/v/oceans.mp4',
       startSec: 2.0,
-      badge: '88 µs · 120 Hz',
+      badge: 'Browser preview',
     },
     flower: {
       label: 'Bloom',
       url: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
       startSec: 0.5,
-      badge: '88 µs · 120 Hz',
+      badge: 'Browser preview',
     },
   };
 
@@ -88,7 +88,7 @@
     m3: {
       caption: 'Apple M3 · macOS arm64 · 5-ecosystem shootout · verified median (n = 15)',
       prog: [
-        { name: 'libfastpalette (C99)', ms: 1.52, sub: 'Al≤1 skip · 6.67 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (C99)', ms: 1.52, sub: 'Al≤1 skip · 6.67 ΔE₀₀', pal: 'din99d' },
         { name: 'Apple ImageIO + MMCQ', ms: 11.83, sub: 'Swift 6.1 · 7.31 ΔE₀₀', pal: 'wu5bit' },
         { name: 'Metal CIKMeans (GPU)', ms: 27.49, sub: 'GPU readback · 20.5 ΔE₀₀', pal: 'k6' },
         { name: 'Pillow 13 + draft()', ms: 31.97, sub: 'Python 3.14 · 8.51 ΔE₀₀', pal: 'wu5bit' },
@@ -96,7 +96,7 @@
         { name: 'sharp (libvips)', ms: 35.29, sub: 'Node.js v25 · 7.22 ΔE₀₀', pal: 'wu5bit' },
       ],
       base: [
-        { name: 'libfastpalette (SyncDC)', ms: 2.02, sub: '4-thread · 6.60 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (SyncDC)', ms: 2.02, sub: '4-thread · 6.60 ΔE₀₀', pal: 'din99d' },
         { name: 'Apple ImageIO + MMCQ', ms: 5.52, sub: 'Swift 6.1 · 7.29 ΔE₀₀', pal: 'wu5bit' },
         { name: 'libjpeg-turbo 1/8', ms: 6.76, sub: 'C native + DIN99d', pal: 'din99d' },
         { name: 'sharp (libvips)', ms: 7.54, sub: 'Node.js v25 · 7.21 ΔE₀₀', pal: 'wu5bit' },
@@ -105,7 +105,7 @@
       ],
       png: [
         { name: 'Apple ImageIO + MMCQ', ms: 67.60, sub: 'Swift · 7.36 ΔE₀₀', pal: 'wu5bit' },
-        { name: 'libfastpalette (Zero-FB)', ms: 71.16, sub: '6.61 ΔE₀₀ · zero 33 MB FB', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Zero-FB)', ms: 71.16, sub: '6.61 ΔE₀₀ · zero 33 MB FB', pal: 'din99d' },
         { name: 'libpng + DIN99d', ms: 74.18, sub: 'C native · 33 MB FB', pal: 'din99d' },
         { name: 'Pillow 13 + MMCQ', ms: 88.13, sub: 'Python 3.14 · 8.55 ΔE₀₀', pal: 'wu5bit' },
         { name: 'sharp (libvips)', ms: 96.39, sub: 'Node.js v25 · 7.38 ΔE₀₀', pal: 'wu5bit' },
@@ -115,7 +115,7 @@
     iphone16: {
       caption: 'Physical iPhone 16 Pro (A18 Pro · iOS 18.3.2) · Firebase Test Lab · 0/75 hex diff',
       prog: [
-        { name: 'libfastpalette (C99)', ms: 1.35, sub: '6.80× ImageIO · 6.67 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (C99)', ms: 1.35, sub: '6.80× ImageIO · 6.67 ΔE₀₀', pal: 'din99d' },
         { name: 'iPhone SE 3 (FP C99)', ms: 2.10, sub: 'A15 Bionic · 5.87× ImageIO', pal: 'din99d' },
         { name: 'ImageIO 112px + MMCQ', ms: 9.18, sub: 'iPhone 16 Pro · 7.31 ΔE₀₀', pal: 'wu5bit' },
         { name: 'Metal CIKMeans (GPU)', ms: 36.86, sub: 'iPhone 16 Pro · 20.5 ΔE₀₀', pal: 'k6' },
@@ -123,7 +123,7 @@
         { name: 'Metal GPU (SE 3)', ms: 44.94, sub: 'iPhone SE 3 · 20.5 ΔE₀₀', pal: 'k6' },
       ],
       base: [
-        { name: 'libfastpalette (SyncDC)', ms: 3.38, sub: '1.71× ImageIO · 6.60 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (SyncDC)', ms: 3.38, sub: '1.71× ImageIO · 6.60 ΔE₀₀', pal: 'din99d' },
         { name: 'iPhone SE 3 (FP C99)', ms: 4.50, sub: 'A15 Bionic · 1.48× ImageIO', pal: 'din99d' },
         { name: 'ImageIO 112px + MMCQ', ms: 5.78, sub: 'iPhone 16 Pro · 7.29 ΔE₀₀', pal: 'wu5bit' },
         { name: 'ImageIO 112px (SE 3)', ms: 6.66, sub: 'iPhone SE 3 · 7.29 ΔE₀₀', pal: 'wu5bit' },
@@ -132,7 +132,7 @@
       ],
       png: [
         { name: 'ImageIO 112px (16 Pro)', ms: 67.33, sub: 'Apple HW · 7.36 ΔE₀₀', pal: 'wu5bit' },
-        { name: 'libfastpalette (16 Pro)', ms: 70.87, sub: '−0.75 ΔE₀₀ · zero FB', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (16 Pro)', ms: 70.87, sub: '−0.75 ΔE₀₀ · zero FB', pal: 'din99d' },
         { name: 'ImageIO 112px (SE 3)', ms: 84.62, sub: 'A15 Bionic · 7.36 ΔE₀₀', pal: 'wu5bit' },
         { name: 'libfastpalette (SE 3)', ms: 95.08, sub: '−0.75 ΔE₀₀ · zero FB', pal: 'din99d' },
         { name: 'Metal CIKMeans (16 Pro)', ms: 86.10, sub: 'GPU · 20.2 ΔE₀₀', pal: 'k6' },
@@ -142,7 +142,7 @@
     s24: {
       caption: 'Physical Samsung Galaxy S24 (Snapdragon 8 Gen 3 · Android 16) · Firebase Test Lab',
       prog: [
-        { name: 'libfastpalette (S24)', ms: 2.54, sub: '17.3× AndroidX · 6.67 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (S24)', ms: 2.54, sub: '17.3× AndroidX · 6.67 ΔE₀₀', pal: 'din99d' },
         { name: 'Galaxy A05s (FP C99)', ms: 5.85, sub: 'Budget SD 680 · 21.9×', pal: 'din99d' },
         { name: 'AndroidX Palette (Sub)', ms: 43.94, sub: 'Galaxy S24 · 8.44 ΔE₀₀', pal: 'wu5bit' },
         { name: 'AndroidX Palette (Full)', ms: 57.40, sub: 'Galaxy S24 · 8.44 ΔE₀₀', pal: 'wu5bit' },
@@ -150,7 +150,7 @@
         { name: 'AndroidX (A05s Full)', ms: 176.09, sub: 'Galaxy A05s · 8.44 ΔE₀₀', pal: 'wu5bit' },
       ],
       base: [
-        { name: 'libfastpalette (S24)', ms: 2.89, sub: '3.07× AndroidX · 6.60 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (S24)', ms: 2.89, sub: '3.07× AndroidX · 6.60 ΔE₀₀', pal: 'din99d' },
         { name: 'AndroidX Palette (Sub)', ms: 8.87, sub: 'Galaxy S24 · 8.37 ΔE₀₀', pal: 'wu5bit' },
         { name: 'Galaxy A05s (FP C99)', ms: 14.08, sub: 'Budget SD 680 · 1.68×', pal: 'din99d' },
         { name: 'AndroidX Palette (Full)', ms: 23.52, sub: 'Galaxy S24 · 8.37 ΔE₀₀', pal: 'wu5bit' },
@@ -158,7 +158,7 @@
         { name: 'AndroidX (A05s Full)', ms: 81.52, sub: 'Galaxy A05s · 8.37 ΔE₀₀', pal: 'wu5bit' },
       ],
       png: [
-        { name: 'libfastpalette (S24)', ms: 89.12, sub: '1.29× · −1.77 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (S24)', ms: 89.12, sub: '1.29× · −1.77 ΔE₀₀', pal: 'din99d' },
         { name: 'AndroidX Palette (S24)', ms: 114.96, sub: 'Subsampled · 8.38 ΔE₀₀', pal: 'wu5bit' },
         { name: 'AndroidX Full (S24)', ms: 148.00, sub: 'Full decode · 8.38 ΔE₀₀', pal: 'wu5bit' },
         { name: 'libfastpalette (A05s)', ms: 194.62, sub: '1.09× · −1.77 ΔE₀₀', pal: 'din99d' },
@@ -169,17 +169,17 @@
     pixel9: {
       caption: 'Physical Google Pixel 9 Pro (Tensor G4 · Android 15) · Firebase Test Lab',
       prog: [
-        { name: 'libfastpalette (Pixel 9)', ms: 3.09, sub: '19.2× AndroidX · 6.67 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Pixel 9)', ms: 3.09, sub: '19.2× AndroidX · 6.67 ΔE₀₀', pal: 'din99d' },
         { name: 'AndroidX Palette (Sub)', ms: 59.33, sub: 'Pixel 9 Pro · 8.44 ΔE₀₀', pal: 'wu5bit' },
         { name: 'AndroidX Palette (Full)', ms: 85.90, sub: 'Pixel 9 Pro · 8.44 ΔE₀₀', pal: 'wu5bit' },
       ],
       base: [
-        { name: 'libfastpalette (Pixel 9)', ms: 6.51, sub: '1.62× AndroidX · 6.60 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Pixel 9)', ms: 6.51, sub: '1.62× AndroidX · 6.60 ΔE₀₀', pal: 'din99d' },
         { name: 'AndroidX Palette (Sub)', ms: 10.55, sub: 'Pixel 9 Pro · 8.37 ΔE₀₀', pal: 'wu5bit' },
         { name: 'AndroidX Palette (Full)', ms: 41.14, sub: 'Pixel 9 Pro · 8.37 ΔE₀₀', pal: 'wu5bit' },
       ],
       png: [
-        { name: 'libfastpalette (Pixel 9)', ms: 110.46, sub: '1.25× · −1.77 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Pixel 9)', ms: 110.46, sub: '1.25× · −1.77 ΔE₀₀', pal: 'din99d' },
         { name: 'AndroidX Palette (Sub)', ms: 138.08, sub: 'Pixel 9 Pro · 8.38 ΔE₀₀', pal: 'wu5bit' },
         { name: 'AndroidX Palette (Full)', ms: 189.00, sub: 'Pixel 9 Pro · 8.38 ΔE₀₀', pal: 'wu5bit' },
       ],
@@ -187,17 +187,17 @@
     axion: {
       caption: 'Google Axion (c4a-standard-8 · ARM64 Neoverse-V2 · Ubuntu 24.04) · 12/12 audits pass',
       prog: [
-        { name: 'libfastpalette (Axion)', ms: 2.19, sub: '16.5× ljt 1/8 · 6.67 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Axion)', ms: 2.19, sub: '16.5× ljt 1/8 · 6.67 ΔE₀₀', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8', ms: 36.14, sub: 'Matched DIN99d · ARM64', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/1', ms: 64.80, sub: 'Full 8.3M decode · ARM64', pal: 'din99d' },
       ],
       base: [
-        { name: 'libfastpalette (SyncDC)', ms: 2.56, sub: '3.44× ljt 1/8 · 6.60 ΔE₀₀', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (SyncDC)', ms: 2.56, sub: '3.44× ljt 1/8 · 6.60 ΔE₀₀', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8', ms: 8.81, sub: 'Matched DIN99d · ARM64', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/1', ms: 37.90, sub: 'Full 8.3M decode · ARM64', pal: 'din99d' },
       ],
       png: [
-        { name: 'libfastpalette (Zero-FB)', ms: 75.95, sub: '1.79× libpng · zero FB', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (Zero-FB)', ms: 75.95, sub: '1.79× libpng · zero FB', pal: 'din99d' },
         { name: 'libpng + DIN99d', ms: 135.95, sub: '33 MB FB · ARM64', pal: 'din99d' },
         { name: 'Ampere Altra (FP 2c)', ms: 110.89, sub: '1.58× libpng · 2 vCPU', pal: 'din99d' },
       ],
@@ -205,19 +205,19 @@
     epyc: {
       caption: 'AMD EPYC Genoa & Intel Sapphire Rapids (x86_64 · 8 vCPU · Linux) · Valgrind 0 leaks',
       prog: [
-        { name: 'libfastpalette (EPYC)', ms: 2.52, sub: '19.2× ljt 1/8 · x86_64', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (EPYC)', ms: 2.52, sub: '19.2× ljt 1/8 · x86_64', pal: 'din99d' },
         { name: 'libfastpalette (Xeon)', ms: 3.15, sub: '17.3× ljt 1/8 · x86_64', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8 (EPYC)', ms: 48.38, sub: 'Matched DIN99d · Genoa', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8 (Xeon)', ms: 54.50, sub: 'Matched DIN99d · Xeon', pal: 'din99d' },
       ],
       base: [
-        { name: 'libfastpalette (EPYC)', ms: 3.12, sub: '2.93× ljt 1/8 · SyncDC', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (EPYC)', ms: 3.12, sub: '2.93× ljt 1/8 · SyncDC', pal: 'din99d' },
         { name: 'libfastpalette (Xeon)', ms: 3.94, sub: '2.72× ljt 1/8 · SyncDC', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8 (EPYC)', ms: 9.14, sub: 'Matched DIN99d · Genoa', pal: 'din99d' },
         { name: 'libjpeg-turbo 1/8 (Xeon)', ms: 10.72, sub: 'Matched DIN99d · Xeon', pal: 'din99d' },
       ],
       png: [
-        { name: 'libfastpalette (EPYC)', ms: 92.85, sub: '1.68× libpng · zero FB', winner: true, pal: 'din99d' },
+        { name: 'libfastpalette (EPYC)', ms: 92.85, sub: '1.68× libpng · zero FB', pal: 'din99d' },
         { name: 'libfastpalette (Xeon)', ms: 118.65, sub: '1.79× libpng · zero FB', pal: 'din99d' },
         { name: 'libpng + DIN99d (EPYC)', ms: 155.99, sub: '33 MB FB · Genoa', pal: 'din99d' },
         { name: 'libpng + DIN99d (Xeon)', ms: 212.38, sub: '33 MB FB · Xeon', pal: 'din99d' },
@@ -339,6 +339,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
 
     function zoneToRgb(z) {
       if (mode === 'rgb') return z;
+      if (mode === 'oklab') return FP.oklabToRgb(...z);
       const L = Math.max(0.28, Math.min(0.84, z[0] * 1.12 + 0.04));
       return FP.oklabToRgb(L, z[1] * 1.42, z[2] * 1.42);
     }
@@ -462,9 +463,10 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
     const photo = currentScene();
     raceGrid.innerHTML = '';
 
+    const fastest = Math.min(...items.map(item => item.ms));
     const cards = items.map((item) => {
       const card = document.createElement('article');
-      card.className = 'race-card' + (item.winner ? ' winner' : '');
+      card.className = 'race-card' + (item.ms === fastest ? ' winner' : '');
       card.innerHTML = `
         <div class="race-card-glow"></div>
         <div class="race-card-top">
@@ -962,7 +964,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
   }
   window.addEventListener('scroll', onScrollQuality, { passive: true });
 
-  // ==================== CHAPTER 5: 120 HZ VIDEO HALO COMPARISON (AMBIL1 vs CLASSIC RGB) ====================
+  // ==================== CHAPTER 5: VIDEO HALO COMPARISON ====================
   const ambientTrack = document.getElementById('ambient');
   const ambientCaption = document.getElementById('ambientCaption');
   const ambientSrcVideo = document.getElementById('ambientSrcVideo');
@@ -973,8 +975,6 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
   const ambiHaloLeft = document.getElementById('ambiHaloLeft');
   const ambiHaloRight = document.getElementById('ambiHaloRight');
   const ambiLeftBadge = document.getElementById('ambiLeftBadge');
-  const ambiRightBadge = document.getElementById('ambiRightBadge');
-  const ambiStaleBar = document.getElementById('ambiStaleBar');
   const ambiSwatchesLeft = document.getElementById('ambiSwatchesLeft');
   const ambiSwatchesRight = document.getElementById('ambiSwatchesRight');
 
@@ -988,11 +988,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
   ambiSample.height = 54;
   const ambiSampleCtx = ambiSample.getContext('2d', { willReadFrequently: true });
 
-  const ambiSmoothL = Array.from({ length: 32 }, () => [0.5, 0.02, -0.05]);
-  let ambiClassicR = Array.from({ length: 32 }, () => [32, 32, 38]);
   let ambiUseCrop = true;
-  let ambiLastClassicTs = 0;
-  const CLASSIC_INTERVAL_MS = 650;
 
   function loadAmbientClip(key) {
     const item = HD_VIDEOS[key];
@@ -1030,8 +1026,8 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
     if (act !== ambientScrollAct) {
       ambientScrollAct = act;
       ambientCaption.textContent = act === 0
-        ? 'AmbiL1 reads planar NV12 directly in L1 cache — 1.06% of a 120 Hz budget, zero RGB frame copy.'
-        : '0.60 µs Auto-Letterbox skips 2.39:1 cinema black bars so the halo stays luminous while classic RGB dims and lags.';
+        ? 'Both JavaScript samplers use the same 96×54 frame. Toggle cropping to see how black bars affect the halo.'
+        : 'The left side can exclude letterbox bars. The right side always includes the full frame.';
     }
   }
   window.addEventListener('scroll', onScrollAmbient, { passive: true });
@@ -1060,7 +1056,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
         heroSmoothZones[i][2] += (zones[i][2] - heroSmoothZones[i][2]) * 0.09;
       }
 
-      renderZeroClipHalo(heroHaloCanvas, heroSmoothZones, nowSec, { mode: 'oklab', intensity: 1.28 });
+      renderZeroClipHalo(heroHaloCanvas, heroSmoothZones, nowSec, { mode: 'hero', intensity: 1.28 });
 
       // Update 8 live HUD swatches every 6 frames (page background stays pure static black)
       heroAuraTick++;
@@ -1077,7 +1073,7 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
       }
     }
 
-    // 2. Chapter 5 Side-by-Side 120Hz AmbiL1 vs Classic RGB
+    // 2. Chapter 5 Side-by-side browser samplers
     if (ambientSrcVideo.readyState >= 2 && isInViewport(ambientTrack)) {
       const vw = ambientSrcVideo.videoWidth || 16;
       const vh = ambientSrcVideo.videoHeight || 9;
@@ -1096,35 +1092,15 @@ const { colors } = fp.extractEncoded(jpegBuffer, {
       const rgba = ambiSampleCtx.getImageData(0, 0, 96, 54).data;
       const { zones, crop } = FP.sampleAmbi32(rgba, 96, 54, ambiUseCrop);
 
-      for (let i = 0; i < 32; i++) {
-        ambiSmoothL[i][0] += (zones[i][0] - ambiSmoothL[i][0]) * 0.14;
-        ambiSmoothL[i][1] += (zones[i][1] - ambiSmoothL[i][1]) * 0.14;
-        ambiSmoothL[i][2] += (zones[i][2] - ambiSmoothL[i][2]) * 0.14;
-      }
-
-      renderZeroClipHalo(ambiHaloLeft, ambiSmoothL, nowSec, { mode: 'oklab', intensity: 1.42 });
-      ambiLeftBadge.textContent = crop.active && ambiUseCrop ? '88 µs · Crop Active' : '88 µs · 120 Hz';
-
+      // Present both samplers at the same cadence, brightness and animation phase.
+      const rgb = FP.sampleClassicRgb32(rgba, 96, 54);
+      renderZeroClipHalo(ambiHaloLeft, zones, nowSec, { mode: 'oklab' });
+      renderZeroClipHalo(ambiHaloRight, rgb, nowSec, { mode: 'rgb' });
+      ambiLeftBadge.textContent = crop.active && ambiUseCrop ? 'Cropped' : 'Full frame';
       [0, 3, 6, 9, 12, 16, 22, 28].forEach((idx, k) => {
-        const z = ambiSmoothL[idx];
-        const [r, g, b] = FP.oklabToRgb(Math.max(0.24, Math.min(0.84, z[0] * 1.06)), z[1] * 1.25, z[2] * 1.25);
-        ambiSwElsL[k].style.background = FP.rgbToHex(r, g, b);
+        ambiSwElsL[k].style.background = FP.rgbToHex(...FP.oklabToRgb(...zones[idx]));
+        ambiSwElsR[k].style.background = FP.rgbToHex(...rgb[idx]);
       });
-
-      // Right: Classic uncropped linear-RGB readback (lags 650 ms & dimmed by black bars)
-      const staleMs = now - ambiLastClassicTs;
-      if (staleMs >= CLASSIC_INTERVAL_MS || ambiLastClassicTs === 0) {
-        ambiLastClassicTs = now;
-        ambiClassicR = FP.sampleClassicRgb32(rgba, 96, 54);
-        [0, 3, 6, 9, 12, 16, 22, 28].forEach((idx, k) => {
-          const [r, g, b] = ambiClassicR[idx];
-          ambiSwElsR[k].style.background = FP.rgbToHex(r, g, b);
-        });
-      }
-      renderZeroClipHalo(ambiHaloRight, ambiClassicR, nowSec * 0.35, { mode: 'rgb', intensity: 0.72 });
-      const staleNow = Math.round(now - ambiLastClassicTs);
-      ambiRightBadge.textContent = `+${staleNow} ms stale`;
-      ambiStaleBar.style.width = `${Math.min(100, (staleNow / CLASSIC_INTERVAL_MS) * 100).toFixed(1)}%`;
     }
 
     requestAnimationFrame(mainVideoLoop);

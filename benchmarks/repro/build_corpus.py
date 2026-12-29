@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CJPEG = "/opt/homebrew/opt/jpeg-turbo/bin/cjpeg"
+CJPEG = os.environ.get("CJPEG", "cjpeg")
 
 SCANS_AL0 = """\
 0,1,2: 0 0 0 0;
@@ -151,10 +151,8 @@ def generate_audit_variants(corpus_root: Path):
     raw_dir = corpus_root / "raw"
     extra_sync = corpus_root / "audit_extra" / "syncdc"
     extra_prog = corpus_root / "audit_extra" / "prog"
-    bench_dir = corpus_root / "audit_extra" / "bench_sizes"
     extra_sync.mkdir(parents=True, exist_ok=True)
     extra_prog.mkdir(parents=True, exist_ok=True)
-    bench_dir.mkdir(parents=True, exist_ok=True)
 
     scan_dir = corpus_root / "audit_extra" / "scan_scripts"
     scan_dir.mkdir(parents=True, exist_ok=True)
@@ -240,10 +238,15 @@ def generate_audit_variants(corpus_root: Path):
 
     # 3. 5-resolution competitor benchmark suite from s01_tokyo.jpg (16:9: 256..3840)
     print("[3/3] Generating 5-resolution benchmark inputs (256..3840)...")
-    tokyo = raw_dir / "s01_tokyo.jpg"
+    generate_bench_sizes(raw_dir / "s01_tokyo.jpg", corpus_root / "audit_extra" / "bench_sizes")
+
+
+def generate_bench_sizes(tokyo: Path, bench_dir: Path):
+    """Generate only the inputs used by the C and ecosystem comparisons."""
+    bench_dir.mkdir(parents=True, exist_ok=True)
     sizes = [(256, 144), (512, 288), (1024, 576), (1920, 1080), (3840, 2160)]
     for w, h in sizes:
-        ppm = Path(f"/tmp/fp_bench_{w}.ppm")
+        ppm = bench_dir / f"fp_bench_{w}.ppm"
         subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-i", str(tokyo), "-vf", f"scale={w}:{h}:flags=lanczos", str(ppm)])
         subprocess.check_call([CJPEG, "-quality", "75", "-sample", "2x2", "-outfile", str(bench_dir / f"s01_tokyo_{w}_base_q75.jpg"), str(ppm)])
         subprocess.check_call([CJPEG, "-quality", "85", "-progressive", "-sample", "2x2", "-outfile", str(bench_dir / f"s01_tokyo_{w}_prog_q85.jpg"), str(ppm)])

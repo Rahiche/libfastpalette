@@ -1,6 +1,6 @@
 # libfastpalette
 
-**Sub-2 ms 4K perceptual color palettes and 11,300 FPS ambient TV halos — in one zero-dependency C99 library.**
+**Extract color palettes from compressed images and 32-zone ambient colors from NV12 video with a standalone C99 library.**
 
 [![CI](https://github.com/Rahiche/libfastpalette/actions/workflows/ci.yml/badge.svg)](https://github.com/Rahiche/libfastpalette/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-TV%20Halo%20Studio-10B981.svg)](https://rahiche.github.io/libfastpalette/)
@@ -16,15 +16,23 @@
   </a>
 </p>
 
-Extract perceptually uniform **DIN99d** color palettes directly from **encoded JPEG, PNG, GIF, and BMP bytes** — without decoding a full framebuffer — or drive **32-zone 120 Hz ambient TV halos** directly from planar **NV12** video frames with automatic `0.60 µs` 2.39:1 cinema letterbox detection.
+The library can extract DIN99d palettes from JPEG, PNG, GIF and BMP bytes without storing a full decoded frame. It can also compute 32 ambient colors from a decoded NV12 video buffer and detect black bars. See the [video processing measurements](benchmarks/README.md#nv12-halo-processing) for the CPU cost per frame.
 
 Zero external dependencies. Portable C99 with ready-to-use bindings for **C/C++**, **Swift (iOS / macOS / tvOS)**, **Python**, **Node.js (N-API)**, **Deno**, **Java 24+ (Panama FFM)**, and integration guides for **Android / KMP**, **React Native**, and **Smart TVs / Hyperion**. *(Using Flutter? See the companion pub.dev package [`fast_palette`](https://github.com/Rahiche/fast_palette).)*
 
 ---
 
-## Head-to-Head Across 5 Ecosystems (4K UHD `3840×2160`, `K = 16`)
+## What makes it fast?
 
-Measured end-to-end (`in-memory encoded_bytes → 16-color palette`, median wall-clock ms and full-`1/1` `CIEDE2000` RMSE on Apple M3; raw per-run samples, IQRs, 95% CIs, SHA-256 input hashes, and exact rival versions in [`paper/data/competitor_benchmarks_raw.json`](paper/data/competitor_benchmarks_raw.json)). C/C++ rows are **matched-work** (identical `DIN99d` quantizer); ecosystem rows are **end-to-end product pipelines**:
+For large JPEGs the decoder reads block averages and skips most fine detail. Eligible baseline scans can run on four threads. Progressive images can finish after the first DC scan. PNG still requires full decompression.
+
+On [one photo scaled to 4K on an Apple M3](benchmarks/README.md), palette extraction took **2.15 ms for baseline JPEG** and **1.51 ms for progressive JPEG** with parallel JPEG requested. That is 3.23× and 22.64× versus libjpeg-turbo at ⅛ scale plus the same quantizer. Serial baseline took 4.32 ms. Default PNG was near parity with libpng. With every pixel included, libpng was faster (75.61 vs 94.73 ms).
+
+Across [four original 1600×900 photos](benchmarks/README.md#four-photos-at-their-original-size) with matching RGB pixels, the speed ratios ranged from **2.55× to 2.93× for baseline JPEG**, **21.92× to 32.11× for progressive JPEG** and **0.90× to 1.01× for PNG**.
+
+## Archived head-to-head results across five ecosystems
+
+The [original results](paper/data/competitor_benchmarks_raw.json) below use the faster median of two settings per case, serial or parallel JPEG requested. For the same setting across all formats see [the recalculated table](paper/data/stats_report.md#5-archived-4k-results-with-parallel-jpeg-requested). All rows use one Tokyo scene upscaled to 3840×2160. The C rows share DIN99d quantization with K=16. Decode work, pixel counts and threads can differ. Other ecosystems use different pipelines. Java runs on desktop OpenJDK with the AOSP algorithm. Physical Android results appear separately.
 
 | Ecosystem | Format | **`libfastpalette`** (`ΔE₀₀`) | Fastest Rival (`ΔE₀₀`) | Other Popular Rivals (`ΔE₀₀`) | Speedup |
 |---|---|---:|---:|---|---:|
@@ -36,8 +44,8 @@ Measured end-to-end (`in-memory encoded_bytes → 16-color palette`, median wall
 | **Python 3.14** | 4K Base JPEG | **2.06 ms** (`6.60`) | `Pillow 13 draft()+MMCQ` (`9.71 ms`, `8.58`) | Rust `modern_colorthief` (`772.8 ms`, `7.70`) | **`4.70×`** (`374×` vs Rust) |
 | **Node.js v25 (N-API)** | 4K Prog JPEG | **1.50 ms** (`6.67`) | `sharp` (`libvips`)+MMCQ (`35.29 ms`, `7.22`) | `colorthief` (`212.4 ms`, `8.41`) · `node-vibrant` (`K=6`, `379.7 ms`, `19.12`) | **`23.5×`** (`252×` vs Vibrant) |
 | **Node.js v25 (N-API)** | 4K Base JPEG | **1.97 ms** (`6.60`) | `sharp` (`libvips`)+MMCQ (`7.54 ms`, `7.21`) | `colorthief` (`172.7 ms`, `8.39`) · `node-vibrant` (`K=6`, `283.0 ms`, `19.08`) | **`3.83×`** (`144×` vs Vibrant) |
-| **Java 24 / Android** | 4K Prog JPEG | **1.62 ms** (`6.67`) | Subsampled `ImageIO`+AOSP (`256.2 ms`, `7.50`) | Full `ImageIO`+AOSP (`432.1 ms`, `7.48`) | **`158.6×`** (`267×` vs Full) |
-| **Java 24 / Android** | 4K Base JPEG | **1.99 ms** (`6.60`) | Subsampled `ImageIO`+AOSP (`32.71 ms`, `7.49`) | Full `ImageIO`+AOSP (`135.5 ms`, `7.47`) | **`16.5×`** (`68.2×` vs Full) |
+| **Java 24 / AOSP** | 4K Prog JPEG | **1.62 ms** (`6.67`) | Subsampled `ImageIO`+AOSP (`256.2 ms`, `7.50`) | Full `ImageIO`+AOSP (`432.1 ms`, `7.48`) | **`158.6×`** (`267×` vs Full) |
+| **Java 24 / AOSP** | 4K Base JPEG | **1.99 ms** (`6.60`) | Subsampled `ImageIO`+AOSP (`32.71 ms`, `7.49`) | Full `ImageIO`+AOSP (`135.5 ms`, `7.47`) | **`16.5×`** (`68.2×` vs Full) |
 | **All 5 Ecosystems** | 4K PNG (`15.4 MB`) | **71.2–74.5 ms** (`6.61`) | `ImageIO` (`67.6 ms`, `7.36`) · `libpng` (`74.2 ms`, `6.57`) · `Pillow` (`88.1 ms`) · `sharp` (`96.4 ms`) · `AOSP` (`205.7 ms`) | Zero 33 MB RGBA framebuffer\* | **`0.93×–2.77×`** |
 
 At **1080p**, Progressive JPEG finishes in **`0.42–0.49 ms`** across all 5 ecosystems (`7.2×–143×` faster than rivals) and Baseline JPEG finishes in **`0.69–0.87 ms`**.
@@ -68,14 +76,14 @@ Externally verified across **4 cloud Linux VMs** (Intel Sapphire Rapids, AMD EPY
 
 ---
 
-## Core Innovations
+## Algorithms and archived measurements
 
 | Innovation | What It Does | Audited Result |
 |---|---|---|
-| **Direct-L1 64 KiB + `SyncDC-JPEG`** | Parallel 4-thread decoding of legacy **non-restart (`DRI=0`)** Baseline JPEGs straight into `64 KiB` thread-local L1 bins + NEON merge | **`2.02 ms`** 4K / **`0.70 ms`** 1080p (`3.35×` vs `libjpeg-turbo 1/8`); **`492/495` (`99.39%`) blind locks** + `3/495` exact fallbacks, **`202/202` `memcmp == 0` bit-exact**\* |
+| **Direct-L1 64 KiB + `SyncDC-JPEG`** | Parallel 4-thread decoding of legacy **non-restart (`DRI=0`)** Baseline JPEGs straight into `64 KiB` thread-local L1 bins + NEON merge | **`2.02 ms`** 4K / **`0.70 ms`** 1080p (`3.35×` vs `libjpeg-turbo 1/8`); **`492/495` (`99.39%`) blind locks** + `3/495` exact fallbacks, **165/165 eligible histograms and 202/202 palettes matched serial**\* |
 | **Single-Pass Progressive `Al <= 1` Early Exit** | When Scan 0 is interleaved DC (`Ss=0, Se=0, Ah=0, Al<=1, ns==num_comps`), decodes straight into `FpL1Hist` skipping `~88%–92%` of bytes; auto-falls back to `dc_grid` otherwise | **`1.52 ms`** 4K / **`0.42 ms`** 1080p (**`21.4×–24.3×`** vs `libjpeg-turbo 1/8`); `+0.039 ΔE₀₀` vs `Al=0` DC on default `Q85` (`138`-file multi-encoder audit)\* |
 | **`DIN99d` 64 KiB L1 Lattice** | Empirical pipeline integration of Cui et al. (2002) `DIN99d` inside deterministic oblique-PCA + Jancey `k`-means (`64 KiB` L1 cube) | **`−0.57 ΔE₀₀`** (`K=8`) and **`−0.44 ΔE₀₀`** (`K=16`) vs `Oklab` on 33 unseen real DSLR photos (`holm_p ≤ 7.86×10⁻⁷`); TOST-equivalent to `847 KiB` 5-bit `CIELAB` within `±0.05 ΔE₀₀` at `K=16`\* |
-| **Division-Free NEON `AmbiL1` + Auto-Letterbox** | Direct planar **NV12 → Oklab** 32-zone extraction + `0.60 µs` 2.39:1 cinema bar detection + deadband-EMA scene-cut snap | `88.4 µs` at 1080p (`11,310 FPS`, `1.06%` of 120 Hz) and `220.7 µs` at 4K (`4,531 FPS`); `1.45` vs `4.85 ΔE₀₀` for linear-RGB averaging *(author-reported on M3)* |
+| **Division-Free NEON `AmbiL1` + Auto-Letterbox** | Direct planar **NV12 → Oklab** 32-zone extraction + `0.60 µs` 2.39:1 cinema bar detection + deadband-EMA scene-cut snap | CPU time of `88.4 µs` at 1080p and `220.7 µs` at 4K, excluding video decoding and display, with `1.45` vs `4.85 ΔE₀₀` for linear-RGB averaging *(author-reported on M3)* |
 | **`SparseAC-DC`** | Opt-in zero-double-count selective 8×8 IDCT for high-chroma micro-accents (`FP_FLAG_SPARSE_AC`) | TOST-equivalent to `cap=0` within `±0.05 ΔE₀₀` (`p_TOST = 4.27×10⁻⁴`) on held-out DSLR photos (`24/24` exact area); `8.9×–34.7×` synthetic 3×3 accent recovery *(author-reported)* |
 
 ---
@@ -182,13 +190,23 @@ See [`bindings/mobile_tv/README.md`](bindings/mobile_tv/README.md) for the Andro
 
 ---
 
+### Progressive JPEG accuracy
+
+For a progressive JPEG with an incomplete first DC scan, pass `FP_FLAG_REFINE_PROGRESSIVE_DC` alongside `FP_FLAG_DEFAULT_FAST` to read the available refinement bits. This preserves block averages more accurately while still omitting AC detail. The equivalent option is `refineProgressiveDc` in Swift, Node.js and Deno, `refine_progressive_dc` in Python, or the same flag in Java. The default prioritizes speed.
+
+### PNG sampling
+
+Large RGB and RGBA PNGs use a rotating sample position in each 2×2 or 4×4 tile. This reduces aliasing on repeated patterns. For thin details or exact population counts, set `FP_FLAG_DENSE_PNG` alongside `FP_FLAG_DEFAULT_FAST`. The corresponding options are `densePng` in Swift, Node.js and Deno, `dense_png` in Python and the same flag in Java. This leaves JPEG decoding unchanged. Indexed PNGs use dense counting by default. Both dense modes have a 16-megapixel limit, above which the decoder samples to bound histogram sums.
+
 ## Build & Reproducibility Verification
+
+See the [benchmark guide](benchmarks/README.md) for `make bench`, `make bench-scenes`, `make audit-jpeg` and `make bench-video`. The FPS values in the historical tables are reciprocals of CPU processing times for decoded frames. They exclude capture, video decode and rendering.
 
 ```bash
 # Shared + static C99 libraries (~140 KB)
 make all
 
-# Core unit tests covering all 9 checked-in fixtures (SyncDC 4:2:0/4:2:2/4:4:4/gray/DRI8, Progressive Al=1/Al=2/ns=1, PNG, AmbiL1)
+# Core unit tests covering the checked-in fixtures (SyncDC 4:2:0/4:2:2/4:4:4/gray/DRI8, Progressive Al=1/Al=2/ns=1, PNG, AmbiL1)
 make test
 
 # Strict AddressSanitizer + UndefinedBehaviorSanitizer
@@ -208,7 +226,7 @@ cmake -B build && cmake --build build && ctest --test-dir build
 
 ## Research Paper & Auditable Data
 
-Every table, statistical test, negative result, and benchmark driver is checked in under `paper/` and `benchmarks/repro/`:
+The archived reports distinguish checked-in measurements from author-reported figures that require external media or hardware.
 
 - **[Conference Paper (`paper/CONFERENCE_PAPER.md`)](paper/CONFERENCE_PAPER.md)**
 - **[Auditable Experimental Summary (`paper/RESULTS.md`)](paper/RESULTS.md)**

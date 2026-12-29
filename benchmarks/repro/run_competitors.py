@@ -171,6 +171,8 @@ METHOD_METADATA = {
         "fp_t4": {"class": "matched_work", "threads": "4 (SyncDC pool)", "palette_k": 16, "space": "DIN99d", "notes": "4-thread SyncDC on non-RST Baseline JPEG; T=1 on Progressive & PNG"},
         "libjpeg_turbo_1_8_din99d": {"class": "matched_work", "threads": "1 (NEON SIMD)", "palette_k": 16, "space": "DIN99d", "notes": "libjpeg-turbo 3.1.3 1/8 DCT decode -> identical fp_quantize_rgb (DIN99d, K=16)"},
         "libjpeg_turbo_1_1_din99d": {"class": "matched_work", "threads": "1 (NEON SIMD)", "palette_k": 16, "space": "DIN99d", "notes": "libjpeg-turbo 3.1.3 full 1/1 IDCT decode -> identical fp_quantize_rgb (DIN99d, K=16); quality reference"},
+        "fp_png_full": {"class": "matched_work", "threads": "1", "palette_k": 16, "space": "DIN99d", "notes": "Full PNG sampling for direct comparison with libpng"},
+        "fp_refined_dc": {"class": "matched_work", "threads": "1", "palette_k": 16, "space": "DIN99d", "notes": "Read available progressive JPEG DC refinement scans"},
         "libpng_1_1_din99d": {"class": "matched_work", "threads": "1 (NEON SIMD)", "palette_k": 16, "space": "DIN99d", "notes": "libpng 1.6.59 full RGBA decode -> identical fp_quantize_rgba (DIN99d, K=16)"},
     },
     "swift": {

@@ -134,7 +134,7 @@ All hypothesis tests use exact dynamic-programming two-sided Wilcoxon signed-ran
 ## 3. `SyncDC-JPEG` Blind Seam & Bit-Exact Audit
 
 - **Files audited:** `202` (`165` eligible SyncDC, `37` fallback)
-- **Bit-exact passes:** L1 hist `202/202`, Palette `202/202`
+- **Bit-exact passes:** Eligible L1 histograms `165/165`, Palette `202/202`
 - **Interior seams:** `492/495` (`99.39%`) blind locks; `3` exact continuation fallbacks
 
 ## 4. Multi-Encoder Progressive JPEG Audit (`n = 138` files)
@@ -151,3 +151,25 @@ All hypothesis tests use exact dynamic-programming two-sided Wilcoxon signed-ran
 | `cjpeg_scans_al2` | 15 | 0.0% | 100.0% | 25.67% | 0.742 | 6.822 | -0.0001 `[-0.0474, +0.0454]` | +0.0877 `[+0.0043, +0.1762]` |
 | `fixture_prog` | 3 | 33.3% | 66.7% | 56.94% | 0.189 | 2.456 | +0.0750 `[+0.0622, +0.0814]` | +0.1869 `[+0.1741, +0.1933]` |
 | `pillow_prog_q85` | 15 | 100.0% | 0.0% | 90.48% | 0.268 | 6.659 | +0.0387 `[-0.0160, +0.1010]` | +0.1266 `[+0.0308, +0.2294]` |
+
+## 5. Archived 4K results with parallel JPEG requested
+
+The same setting applies to every format. Only eligible baseline JPEGs run in parallel. The JSON also retains the historical faster-of-two summary.
+
+| Ecosystem | Format | Serial ms | Parallel requested ms | Fastest rival | Rival ms | Rival / requested |
+|---|---|---:|---:|---|---:|---:|
+| c | base | 4.119 | 2.015 | `libjpeg_turbo_1_8_din99d` | 6.757 | 3.35× |
+| c | prog | 1.518 | 1.554 | `libjpeg_turbo_1_8_din99d` | 32.498 | 20.91× |
+| c | png | 71.159 | 71.945 | `libpng_1_1_din99d` | 74.184 | 1.03× |
+| swift | base | 4.057 | 2.035 | `imageio_112px_mmcq` | 5.523 | 2.71× |
+| swift | prog | 1.582 | 1.533 | `imageio_112px_mmcq` | 11.828 | 7.72× |
+| swift | png | 73.360 | 73.022 | `imageio_112px_mmcq` | 67.603 | 0.93× |
+| python | base | 4.131 | 2.064 | `pillow_draft_mmcq` | 9.707 | 4.70× |
+| python | prog | 1.461 | 1.451 | `pillow_draft_mmcq` | 31.969 | 22.03× |
+| python | png | 74.511 | 75.029 | `pillow_draft_mmcq` | 88.132 | 1.17× |
+| node | base | 4.140 | 1.970 | `sharp_112px_mmcq` | 7.536 | 3.83× |
+| node | prog | 1.504 | 1.545 | `sharp_112px_mmcq` | 35.287 | 22.84× |
+| node | png | 74.243 | 74.406 | `sharp_112px_mmcq` | 96.392 | 1.30× |
+| java | base | 4.325 | 1.987 | `imageio_subsampled_aosp` | 32.712 | 16.46× |
+| java | prog | 1.616 | 1.677 | `imageio_subsampled_aosp` | 256.236 | 152.79× |
+| java | png | 74.509 | 74.180 | `imageio_subsampled_aosp` | 205.717 | 2.77× |

@@ -1,7 +1,7 @@
 /*
  * Reproducible SyncDC-JPEG Blind Seam & Bit-Exact Audit Driver
  *
- * Tests EVERY JPEG passed on the command line (or listed in a manifest/directory)
+ * Tests EVERY JPEG passed on the command line
  * through the production libfastpalette SyncDC-JPEG engine (src/fp_syncdc.c) and
  * compares against sequential T=1 DC decoding (src/fp_jpeg.c):
  *   - Records eligibility & exact reject/fallback reason (4:2:0, 4:2:2, 4:4:4,
@@ -148,9 +148,9 @@ int main(int argc, char** argv) {
       l1_exact = (memcmp(l1_seq->bins, l1_par->bins, sizeof(l1_seq->bins)) == 0 &&
                   l1_seq->total_pixels == l1_par->total_pixels &&
                   l1_seq->chroma_diff == l1_par->chroma_diff) ? 1 : 0;
-    } else if (st_par != FP_OK && st_seq == FP_OK) {
-      /* Not eligible for SyncDC -> sequential fallback expected */
-      l1_exact = 1;
+    } else if (st_par != FP_ERR_UNSUPPORTED_FMT || st_seq != FP_OK || diag.eligible) {
+      fprintf(stderr, "Unexpected decoder status for %s (serial %d, parallel %d)\n", path, st_seq, st_par);
+      return 1;
     }
 
     /* 2. Full public API comparison (fp_quantize_encoded parallel vs sequential) */
@@ -161,7 +161,9 @@ int main(int argc, char** argv) {
     int32_t api_st_par = fp_quantize_encoded(data, len, 16, FP_FLAG_DEFAULT_FAST | FP_FLAG_PARALLEL_JPEG, pal_par, &cnt_par, &api_par);
 
     int pal_exact = (api_st_seq == FP_OK && api_st_par == FP_OK &&
-                     cnt_seq == cnt_par &&
+                     cnt_seq > 0 && cnt_seq == cnt_par &&
+                     api_seq.is_exact == api_par.is_exact &&
+                     api_seq.sampled_pixels == api_par.sampled_pixels &&
                      memcmp(pal_seq, pal_par, (size_t)cnt_seq * sizeof(FpColor)) == 0) ? 1 : 0;
 
     const char* fname = basename_of(path);
@@ -217,9 +219,9 @@ int main(int argc, char** argv) {
                l1_exact, pal_exact, (unsigned)api_par.format);
       }
     } else {
-      printf("%s,%s,%s,%u,%u,%zu,%zu,0,%s,0,0,0,-1,0,0,-1,1,0,%d,%d,%u\n",
+      printf("%s,%s,%s,%u,%u,%zu,%zu,0,%s,0,0,0,-1,0,0,-1,0,0,,%d,%u\n",
              fname, cat, sub, api_seq.width, api_seq.height, len, diag.scan_bytes,
-             reject_str(diag.reject_code), l1_exact, pal_exact, (unsigned)api_par.format);
+             reject_str(diag.reject_code), pal_exact, (unsigned)api_par.format);
     }
 
     free(data);
@@ -233,7 +235,7 @@ int main(int argc, char** argv) {
   fprintf(stderr, "Total files audited       : %d (eligible SyncDC=%d, fallback=%d)\n",
           all.files, all.eligible, all.files - all.eligible);
   fprintf(stderr, "Bit-exact L1 hist passes  : %d/%d | Palette exact passes: %d/%d\n",
-          all.l1_exact_ok, all.files, all.pal_exact_ok, all.files);
+          all.l1_exact_ok, all.eligible, all.pal_exact_ok, all.files);
   fprintf(stderr, "Total interior seams      : %d | Blind locks: %d/%d (%.2f%%) | Continuation fallbacks: %d\n",
           all.seams_total, all.blind_locks, all.seams_total,
           all.seams_total ? 100.0 * all.blind_locks / all.seams_total : 0.0, all.fallbacks);
@@ -254,5 +256,5 @@ int main(int argc, char** argv) {
           cenc.files, cenc.eligible, cenc.blind_locks, cenc.seams_total,
           cenc.seams_total ? 100.0 * cenc.blind_locks / cenc.seams_total : 0.0, cenc.pal_exact_ok, cenc.files);
 
-  return (all.l1_exact_ok == all.files && all.pal_exact_ok == all.files) ? 0 : 1;
+  return (all.l1_exact_ok == all.eligible && all.pal_exact_ok == all.files) ? 0 : 1;
 }

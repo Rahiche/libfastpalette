@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "review/**"]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   c99-and-bindings:
@@ -19,6 +22,7 @@ jobs:
         run: |
           make all
           make test
+          make audit-jpeg
 
       - name: Run ASan + UBSan (strict)
         run: make asan
@@ -28,7 +32,8 @@ jobs:
           cc -O2 -std=c99 -Wall -Wextra -DFP_NO_PTHREADS=1 -Iinclude -Isrc \
             src/fast_palette.c src/fp_quantize.c src/fp_oklab_pca.c src/fp_jpeg.c \
             src/fp_syncdc.c src/fp_png.c src/fp_extra_formats.c src/fp_ambil1.c \
-            -c && rm -f *.o
+            tests/test_core.c -lm -o build/test_core_nopthread
+          ./build/test_core_nopthread
 
       - name: Test Python ctypes binding
         run: python3 bindings/python/tests/test_fastpalette.py
@@ -41,6 +46,29 @@ jobs:
           make node
           node bindings/node/test.mjs
 
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Test Java FFM binding
+        if: runner.os == 'Linux'
+        run: |
+          javac -d build bindings/java/FastPalette.java bindings/java/TestFastPalette.java
+          java --enable-native-access=ALL-UNNAMED -cp build TestFastPalette
+
+      - uses: denoland/setup-deno@v2
+        if: runner.os == 'Linux'
+        with:
+          deno-version: v2.x
+      - name: Test Deno FFI binding
+        if: runner.os == 'Linux'
+        run: deno test --allow-ffi --allow-read bindings/deno/mod_test.ts
+
       - name: Test Swift Package (macOS)
         if: runner.os == 'macOS'
         run: swift test
+
+      - name: Verify archived benchmark medians
+        if: runner.os == 'Linux'
+        run: make stats

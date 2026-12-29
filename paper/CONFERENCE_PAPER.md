@@ -80,7 +80,7 @@ Inside an idle-safe `pthread_cond_wait` worker pool (`0%` idle CPU), a **2-phase
 
 We audited **202 JPEG files** (`165` SyncDC-eligible non-restart 3-component Baseline JPEGs across `cjpeg Q30–Q95`, `cjpeg -optimize`, `ffmpeg MJPEG`, and macOS `sips`, plus `37` non-eligible files testing clean sequential fallback) at `T = 4` (`BURN_B = 512 B`):
 
-| Subset / Category | Files Audited | Eligible SyncDC | Interior Seams | Blind Locks | Exact Continuation Fallbacks | Bit-Exact L1 & Palette (`memcmp == 0`) |
+| Subset / Category | Files Audited | Eligible SyncDC | Interior Seams | Blind Locks | Exact Continuation Fallbacks | Bit-exact palette (L1 checked on eligible files) |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline `4:2:0` (`P=6`, `DRI=0`) | 109 | 109 | 327 | 325 (`99.39%`) | 2 (`0.61%`) | **109 / 109 (`100.0%`)** |
 | Baseline `4:2:2` (`P=4`, `DRI=0`) | 25 | 25 | 75 | 74 (`98.67%`) | 1 (`1.33%`) | **25 / 25 (`100.0%`)** |
@@ -92,6 +92,8 @@ We audited **202 JPEG files** (`165` SyncDC-eligible non-restart 3-component Bas
 | **Total Audited Corpus** | **202** | **165** | **495** | **492 (`99.39%`)** | **3 (`0.61%`)** | **202 / 202 (`100.0%`)** |
 
 *\*Alt-encoder subset rows are included in the per-subsampling totals above. The 3 continuation fallbacks occurred on `s08_sportscar_q90_420.jpg` (cut 3), `r01_forest_q90_422.jpg` (cut 3), and `r04_mountains_ffmpeg_mjpeg_420.jpg` (cut 3); all 3 rejoined cleanly and produced bit-exact L1 histograms and palettes (`memcmp == 0`).*
+
+The histogram comparison covers the 165 eligible files. All 202 public API calls returned matching palettes, including 37 serial fallbacks.
 
 **Scaling & Latency vs. Batch Trade-Off:**
 - On 4K Baseline JPEG (`3840×2160`, `757,124 B`, SHA-256 `576ad032...`), `SyncDC T = 4` runs in **`2.015 ms`** (IQR `0.036 ms`) vs. `4.119 ms` (`T = 1`), `6.757 ms` for matched-work `libjpeg-turbo 3.1.3 1/8 DCT` (**`3.35×`**), and `30.078 ms` for full `libjpeg-turbo 1/1` (**`14.9×`**). On 1080p Baseline JPEG (`288,390 B`), `SyncDC T = 4` runs in **`0.696 ms`** (IQR `0.025 ms`) vs. `2.166 ms` (`3.11×`) and `7.562 ms` (`10.9×`).

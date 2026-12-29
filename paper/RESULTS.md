@@ -65,7 +65,7 @@ All 4 cloud Linux VMs passed `12/12` checks (`gcc`/`clang` unit tests + ASan/UBS
 
 - **`SyncDC-JPEG` Seam Audit (`paper/data/syncdc_seam_audit.csv`, `202` JPEGs across `4:2:0`, `4:2:2`, `4:4:4`, grayscale, `DRI != 0`, `cjpeg`, `-optimize`, `Q30–Q95`, `ffmpeg MJPEG`, Apple `sips`):**
   - **`492 / 495` (`99.39%`) blind seam locks** across `165` eligible files + **`3 / 495` (`0.61%`) exact continuation fallbacks**, plus `37 / 37` clean sequential fallbacks (`15` grayscale, `16` `DRI != 0`, `6` progressive).
-  - **`202 / 202` (`100.0%`) bit-exact L1 histogram and palette passes (`memcmp == 0`)** against sequential `T = 1`.
+  - **165/165 eligible L1 histograms and 202/202 output palettes** matched sequential decoding. The other 37 files used serial fallback.
 - **Multi-Encoder Progressive JPEG Audit (`paper/data/progressive_audit.csv`, `138` files across 9 variants):**
   - `100%` fast-path qualification on default `cjpeg Q85`, `cjpeg -optimize`, `Pillow 13`, `4:4:4`, grayscale, `Q50`, and custom interleaved `Al=0` (`88.2%–92.3%` bytes skipped).
   - Default `Q85 4:2:0` (`cjpeg`/`Pillow`): **`~24.8×–25.1×`** vs. `libjpeg-turbo 1/8` at `+0.0387 ΔE₀₀` vs. exact `Al = 0` DC (`+0.1266 ΔE₀₀` vs. full `1/1` IDCT); grayscale `+0.0041 ΔE₀₀`.
